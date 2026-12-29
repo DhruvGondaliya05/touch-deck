@@ -134,6 +134,7 @@ void main() {
                   haptics: false,
                   onBackToHome: () {},
                   onSwitchToTrackpad: () {},
+                  onToggleOrientation: (_) {},
                   onTriggerOverride: (_, _, _, _) {},
                 ),
               ),
@@ -145,6 +146,62 @@ void main() {
       }
     }
   });
+
+  testWidgets(
+    'DeckScreen renders cleanly in narrow portrait and rotates on tap',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final bundle = PhoneDeckBundle.tryParse(_sampleBundleJson)!;
+      bool? rotatedTo;
+
+      for (final id in TouchDeckThemeId.values) {
+        final palette = TouchDeckTheme.paletteFor(id, Brightness.dark);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: TouchDeckTheme.dark(id: id),
+            home: Scaffold(
+              body: SafeArea(
+                child: DeckScreen(
+                  pcName: 'THUNDER-LONG-PC-NAME',
+                  palette: palette,
+                  bundle: bundle,
+                  activeDeckId: 'desktop',
+                  activeApp: 'blender.exe',
+                  rttMedianUs: 8100,
+                  haptics: false,
+                  onBackToHome: () {},
+                  onSwitchToTrackpad: () {},
+                  onToggleOrientation: (toLand) => rotatedTo = toLand,
+                  onTriggerOverride: (_, _, _, _) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
+
+      expect(find.byTooltip('Rotate to wide landscape'), findsOneWidget);
+      await tester.tap(find.byTooltip('Rotate to wide landscape'));
+      await tester.pump();
+      expect(rotatedTo, isTrue);
+
+      // Long-press Show me in portrait works without covering tiles.
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('Copy')),
+      );
+      await tester.pump(const Duration(milliseconds: 650));
+      expect(find.text('Show me · Copy'), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Show me · Copy'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'Long-press shows Show me strip without firing action and Lock blocks auto-switch',
@@ -174,6 +231,7 @@ void main() {
               haptics: false,
               onBackToHome: () {},
               onSwitchToTrackpad: () {},
+              onToggleOrientation: (_) {},
               onTriggerOverride: (d, c, p, v) => triggers.add('$d:$c:$p:$v'),
             ),
           ),

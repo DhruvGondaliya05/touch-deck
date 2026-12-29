@@ -497,7 +497,7 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
           if (widget.onOpenDecks != null) ...[
             const SizedBox(width: 6),
             Tooltip(
-              message: 'Open Custom Decks (landscape)',
+              message: 'Open Custom Decks',
               child: SizedBox(
                 width: 48,
                 height: 48,

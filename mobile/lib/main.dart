@@ -396,9 +396,6 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       await _acquireDeviceLocks();
       await _resetProbes();
       _startPolling();
-      if (openDecks) {
-        await _setLandscape(true);
-      }
       if (!mounted) return;
       setState(() {
         _pairedPc = updated;
@@ -448,24 +445,11 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     if (_pairedPc != null) _startMdns();
   }
 
-  Future<void> _setLandscape(bool landscape) async {
-    if (landscape) {
-      await SystemChrome.setPreferredOrientations([
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-    } else {
-      await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
-    }
-  }
-
   Future<void> _openDecks() async {
-    await _setLandscape(true);
     if (mounted) setState(() => _showDecks = true);
   }
 
   Future<void> _openTrackpad() async {
-    await _setLandscape(false);
     if (mounted) setState(() => _showDecks = false);
   }
 
@@ -554,6 +538,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         haptics: widget.settings.haptics,
         onBackToHome: () => _disconnect(),
         onSwitchToTrackpad: _openTrackpad,
+        onToggleOrientation: _toggleOrientation,
       );
     } else if (_connected) {
       body = TrackpadScreen(
@@ -950,7 +935,8 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
             _ModeRow(
               icon: Icons.grid_view_rounded,
               title: 'Custom Decks',
-              subtitle: 'Landscape buttons, dials, sliders & app auto-switch',
+              subtitle:
+                  'Portrait or landscape buttons, dials, sliders & auto-switch',
               palette: p,
               onTap: _connecting ? null : () => _connectPaired(openDecks: true),
             ),

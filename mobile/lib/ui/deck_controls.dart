@@ -384,6 +384,7 @@ class RotaryDialWidget extends StatefulWidget {
     required this.onStep,
     required this.onShowMeStart,
     required this.onShowMeEnd,
+    this.onDragActive,
   });
 
   final PhoneDeckControl control;
@@ -392,6 +393,7 @@ class RotaryDialWidget extends StatefulWidget {
   final ValueChanged<int> onStep;
   final VoidCallback onShowMeStart;
   final VoidCallback onShowMeEnd;
+  final ValueChanged<bool>? onDragActive;
 
   @override
   State<RotaryDialWidget> createState() => _RotaryDialWidgetState();
@@ -423,8 +425,16 @@ class _RotaryDialWidgetState extends State<RotaryDialWidget> {
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
+      onVerticalDragStart: (_) => widget.onDragActive?.call(true),
       onVerticalDragUpdate: (d) => _handleDelta(d.delta.dy),
-      onVerticalDragEnd: (_) => _dragAccum = 0,
+      onVerticalDragEnd: (_) {
+        _dragAccum = 0;
+        widget.onDragActive?.call(false);
+      },
+      onVerticalDragCancel: () {
+        _dragAccum = 0;
+        widget.onDragActive?.call(false);
+      },
       onLongPressStart: (_) {
         if (widget.haptics) HapticFeedback.lightImpact();
         setState(() => _peeking = true);
@@ -497,6 +507,7 @@ class VerticalFaderWidget extends StatefulWidget {
     required this.onStep,
     required this.onShowMeStart,
     required this.onShowMeEnd,
+    this.onDragActive,
   });
 
   final PhoneDeckControl control;
@@ -505,6 +516,7 @@ class VerticalFaderWidget extends StatefulWidget {
   final ValueChanged<int> onStep;
   final VoidCallback onShowMeStart;
   final VoidCallback onShowMeEnd;
+  final ValueChanged<bool>? onDragActive;
 
   @override
   State<VerticalFaderWidget> createState() => _VerticalFaderWidgetState();
@@ -534,8 +546,16 @@ class _VerticalFaderWidgetState extends State<VerticalFaderWidget> {
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
+      onVerticalDragStart: (_) => widget.onDragActive?.call(true),
       onVerticalDragUpdate: (d) => _handleDrag(d.delta.dy),
-      onVerticalDragEnd: (_) => _dragAccum = 0,
+      onVerticalDragEnd: (_) {
+        _dragAccum = 0;
+        widget.onDragActive?.call(false);
+      },
+      onVerticalDragCancel: () {
+        _dragAccum = 0;
+        widget.onDragActive?.call(false);
+      },
       onLongPressStart: (_) {
         if (widget.haptics) HapticFeedback.lightImpact();
         setState(() => _peeking = true);

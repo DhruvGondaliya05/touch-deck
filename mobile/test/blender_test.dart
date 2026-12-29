@@ -80,4 +80,69 @@ void main() {
     expect(find.text('Brush Size'), findsOneWidget);
     expect(find.text('Strength'), findsOneWidget);
   });
+
+  testWidgets('3D pad Orbit/Pan/Zoom pills emit independent running totals', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final navEvents = <String>[];
+    final palette = TouchDeckTheme.paletteFor(
+      TouchDeckThemeId.fieldStudio,
+      Brightness.dark,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: TouchDeckTheme.dark(id: TouchDeckThemeId.fieldStudio),
+        home: Scaffold(
+          body: SafeArea(
+            child: BlenderScreen(
+              pcName: 'THUNDER',
+              palette: palette,
+              state: const BlenderState(
+                connected: true,
+                version: '5.2.0 LTS',
+                mode: 'OBJECT',
+              ),
+              rttMedianUs: 8100,
+              haptics: false,
+              onBackToHome: () {},
+              onSwitchToTrackpad: () {},
+              onToggleOrientation: (_) {},
+              onNavOverride: (k, e, s, a, b) => navEvents.add('$k:$s:$a:$b'),
+              onCmdOverride: (_, _, _) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Tap Pan pill -> 1-finger drag sends accumulating running totals for Pan!
+    await tester.tap(find.text('Pan'));
+    await tester.pump();
+    final center = tester.getCenter(find.text('3D Viewport'));
+    final g = await tester.startGesture(center);
+    await g.moveBy(const Offset(10, 0));
+    await g.moveBy(const Offset(10, 0));
+    await g.up();
+    await tester.pump();
+
+    expect(navEvents, ['${BlNavKind.pan}:1:10:0', '${BlNavKind.pan}:2:20:0']);
+
+    // Tap Zoom pill -> vertical drag sends running total Zoom.
+    navEvents.clear();
+    await tester.tap(find.text('Zoom'));
+    await tester.pump();
+    final g2 = await tester.startGesture(center);
+    await g2.moveBy(const Offset(0, -15));
+    await g2.moveBy(const Offset(0, -15));
+    await g2.up();
+    await tester.pump();
+
+    expect(navEvents, ['${BlNavKind.zoom}:1:15:0', '${BlNavKind.zoom}:2:30:0']);
+  });
 }

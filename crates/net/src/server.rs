@@ -1235,7 +1235,8 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
                         if ev_shared.paused.load(Ordering::Relaxed) {
                             continue;
                         }
-                        if cmd.cmd == touch_deck_protocol::BlenderCmd::TransformEnd
+                        if (cmd.cmd == touch_deck_protocol::BlenderCmd::TransformEnd
+                            || cmd.cmd == touch_deck_protocol::BlenderCmd::TransformCancel)
                             && let Ok(mut tr) = ev_shared.blender_xform_tracker.lock()
                         {
                             tr.reset();

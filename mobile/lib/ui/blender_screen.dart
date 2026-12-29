@@ -11,6 +11,8 @@ import 'pad_motif.dart';
 
 enum _BlTab { object, edit, sculpt, anim }
 
+enum _PadNavMode { orbit, pan, zoom }
+
 /// Responsive Blender 5.2 LTS live API controller (Portrait & Landscape, no
 /// forced rotation). Uses Blender's Python API over 127.0.0.1 token bridge.
 class BlenderScreen extends StatefulWidget {
@@ -48,6 +50,7 @@ class BlenderScreen extends StatefulWidget {
 
 class _BlenderScreenState extends State<BlenderScreen> {
   _BlTab _tab = _BlTab.object;
+  _PadNavMode _padNavMode = _PadNavMode.orbit;
   bool _lockMode = false;
   int? _armedTransform; // null | 0=Move | 1=Rotate | 2=Scale
   int _axis = BlAxis.free;
@@ -56,10 +59,27 @@ class _BlenderScreenState extends State<BlenderScreen> {
   final Map<int, Offset> _pointers = {};
   Offset? _lastTwoCenter;
   double? _prevPinchDist;
-  int _epoch = 1;
-  int _seq = 0;
-  double _accumA = 0;
-  double _accumB = 0;
+
+  // Independent running-total trackers so Orbit, Pan, Zoom, and Transform never collide.
+  int _orbitEpoch = 1;
+  int _orbitSeq = 0;
+  double _orbitA = 0;
+  double _orbitB = 0;
+
+  int _panEpoch = 1;
+  int _panSeq = 0;
+  double _panA = 0;
+  double _panB = 0;
+
+  int _zoomEpoch = 1;
+  int _zoomSeq = 0;
+  double _zoomA = 0;
+
+  int _xformEpoch = 1;
+  int _xformSeq = 0;
+  double _xformA = 0;
+  double _xformB = 0;
+
   bool _transformDragging = false;
   bool _scrollLocked = false;
   double _dialAccum = 0;
@@ -158,9 +178,17 @@ class _BlenderScreenState extends State<BlenderScreen> {
   void _onPadDown(PointerDownEvent e) {
     _pointers[e.pointer] = e.position;
     if (_pointers.length == 1) {
-      _seq = 0;
-      _accumA = 0;
-      _accumB = 0;
+      _orbitSeq = 0;
+      _orbitA = 0;
+      _orbitB = 0;
+      _panSeq = 0;
+      _panA = 0;
+      _panB = 0;
+      _zoomSeq = 0;
+      _zoomA = 0;
+      _xformSeq = 0;
+      _xformA = 0;
+      _xformB = 0;
       if (_armedTransform != null) {
         _transformDragging = true;
         _sendCmd(
@@ -175,13 +203,18 @@ class _BlenderScreenState extends State<BlenderScreen> {
       if (_transformDragging) {
         _sendCmd(BlCmd.transformCancel, 0, 0);
         _transformDragging = false;
+        _xformEpoch += 1;
         setState(() {});
       }
       _prevPinchDist = _pinchDistance();
       _lastTwoCenter = _twoCenter();
-      _seq = 0;
-      _accumA = 0;
-      _accumB = 0;
+      _panEpoch += 1;
+      _panSeq = 0;
+      _panA = 0;
+      _panB = 0;
+      _zoomEpoch += 1;
+      _zoomSeq = 0;
+      _zoomA = 0;
     }
   }
 
@@ -190,29 +223,69 @@ class _BlenderScreenState extends State<BlenderScreen> {
     _pointers[e.pointer] = e.position;
 
     if (_pointers.length == 1) {
-      _accumA += e.delta.dx;
-      _accumB += e.delta.dy;
-      _seq += 1;
-      final kind = _transformDragging ? BlNavKind.transform : BlNavKind.orbit;
-      _sendNav(kind, _epoch, _seq, _accumA.round(), _accumB.round());
+      if (_transformDragging) {
+        _xformA += e.delta.dx;
+        _xformB += e.delta.dy;
+        _xformSeq += 1;
+        _sendNav(
+          BlNavKind.transform,
+          _xformEpoch,
+          _xformSeq,
+          _xformA.round(),
+          _xformB.round(),
+        );
+      } else if (_padNavMode == _PadNavMode.pan) {
+        _panA += e.delta.dx;
+        _panB += e.delta.dy;
+        _panSeq += 1;
+        _sendNav(
+          BlNavKind.pan,
+          _panEpoch,
+          _panSeq,
+          _panA.round(),
+          _panB.round(),
+        );
+      } else if (_padNavMode == _PadNavMode.zoom) {
+        _zoomA += -e.delta.dy;
+        _zoomSeq += 1;
+        _sendNav(BlNavKind.zoom, _zoomEpoch, _zoomSeq, _zoomA.round(), 0);
+      } else {
+        _orbitA += e.delta.dx;
+        _orbitB += e.delta.dy;
+        _orbitSeq += 1;
+        _sendNav(
+          BlNavKind.orbit,
+          _orbitEpoch,
+          _orbitSeq,
+          _orbitA.round(),
+          _orbitB.round(),
+        );
+      }
     } else if (_pointers.length == 2) {
       final dist = _pinchDistance();
       final center = _twoCenter();
       if (_prevPinchDist != null) {
         final dDist = dist - _prevPinchDist!;
         if (dDist.abs() > 0.7) {
-          _accumA += dDist;
-          _seq += 1;
-          _sendNav(BlNavKind.zoom, _epoch, _seq, _accumA.round(), 0);
+          _zoomA += dDist;
+          _zoomSeq += 1;
+          _sendNav(BlNavKind.zoom, _zoomEpoch, _zoomSeq, _zoomA.round(), 0);
         }
         _prevPinchDist = dist;
       }
       if (_lastTwoCenter != null) {
         final d = center - _lastTwoCenter!;
         if (d.distance > 0.7) {
-          _accumB += d.dy;
-          _seq += 1;
-          _sendNav(BlNavKind.pan, _epoch, _seq, d.dx.round(), d.dy.round());
+          _panA += d.dx;
+          _panB += d.dy;
+          _panSeq += 1;
+          _sendNav(
+            BlNavKind.pan,
+            _panEpoch,
+            _panSeq,
+            _panA.round(),
+            _panB.round(),
+          );
         }
       }
       _lastTwoCenter = center;
@@ -229,10 +302,16 @@ class _BlenderScreenState extends State<BlenderScreen> {
     if (_transformDragging) {
       _sendCmd(cancelled ? BlCmd.transformCancel : BlCmd.transformEnd, 0, 0);
       _transformDragging = false;
+      _xformEpoch += 1;
       setState(() {});
     }
-    _epoch += 1;
-    _seq = 0;
+    _orbitEpoch += 1;
+    _panEpoch += 1;
+    _zoomEpoch += 1;
+    _orbitSeq = 0;
+    _panSeq = 0;
+    _zoomSeq = 0;
+    _xformSeq = 0;
     _lastTwoCenter = null;
     _prevPinchDist = null;
   }
@@ -441,7 +520,11 @@ class _BlenderScreenState extends State<BlenderScreen> {
                               ? 'Install touch_deck_blender-0.3.0.zip in Blender\nEdit → Preferences → Extensions → Install from Disk'
                               : (armed
                                     ? 'Drag with 1 finger · Release commits 1 undo step'
-                                    : '1-finger orbit · 2-finger pan · Pinch zoom\nDirect Blender API (no fake mouse)'),
+                                    : (_padNavMode == _PadNavMode.pan
+                                          ? '1-finger Pan · Pinch zooms · Direct Blender API'
+                                          : (_padNavMode == _PadNavMode.zoom
+                                                ? '1-finger vertical Zoom · 2-finger pan'
+                                                : '1-finger Orbit · 2-finger pan · Pinch zoom'))),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontFamily: p.bodyFont,
@@ -452,6 +535,45 @@ class _BlenderScreenState extends State<BlenderScreen> {
                         ),
                       ],
                     ),
+                  ),
+                ),
+                // One-handed Orbit / Pan / Zoom pills on the dedicated 3D pad
+                Positioned(
+                  left: 10,
+                  top: 10,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _chip(
+                        p,
+                        'Orbit',
+                        active: !armed && _padNavMode == _PadNavMode.orbit,
+                        onTap: () => setState(() {
+                          _armedTransform = null;
+                          _padNavMode = _PadNavMode.orbit;
+                        }),
+                      ),
+                      const SizedBox(width: 6),
+                      _chip(
+                        p,
+                        'Pan',
+                        active: !armed && _padNavMode == _PadNavMode.pan,
+                        onTap: () => setState(() {
+                          _armedTransform = null;
+                          _padNavMode = _PadNavMode.pan;
+                        }),
+                      ),
+                      const SizedBox(width: 6),
+                      _chip(
+                        p,
+                        'Zoom',
+                        active: !armed && _padNavMode == _PadNavMode.zoom,
+                        onTap: () => setState(() {
+                          _armedTransform = null;
+                          _padNavMode = _PadNavMode.zoom;
+                        }),
+                      ),
+                    ],
                   ),
                 ),
                 if (armed)

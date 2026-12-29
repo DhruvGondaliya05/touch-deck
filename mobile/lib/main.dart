@@ -465,6 +465,15 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     }
   }
 
+  Future<void> _openBlender() async {
+    if (mounted) {
+      setState(() {
+        _showDecks = false;
+        _showBlender = true;
+      });
+    }
+  }
+
   Future<void> _openTrackpad() async {
     if (mounted) {
       setState(() {
@@ -579,6 +588,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         onBackToHome: () => _disconnect(),
         onSwitchToTrackpad: _openTrackpad,
         onToggleOrientation: _toggleOrientation,
+        onOpenBlender: _openBlender,
       );
     } else if (_connected) {
       body = TrackpadScreen(

@@ -21,6 +21,7 @@ class DeckScreen extends StatefulWidget {
     required this.onBackToHome,
     required this.onSwitchToTrackpad,
     required this.onToggleOrientation,
+    this.onOpenBlender,
     this.onTriggerOverride,
   });
 
@@ -34,6 +35,7 @@ class DeckScreen extends StatefulWidget {
   final VoidCallback onBackToHome;
   final VoidCallback onSwitchToTrackpad;
   final ValueChanged<bool> onToggleOrientation;
+  final VoidCallback? onOpenBlender;
 
   /// Test hook so widget tests can verify taps without invoking native Rust FFI.
   final void Function(String deckId, String controlId, int phase, int value)?
@@ -281,6 +283,29 @@ class _DeckScreenState extends State<DeckScreen> {
             size: 19,
             color: p.textPrimary,
           ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildBlenderBtn(TouchDeckPalette p) => Tooltip(
+    message: 'Open Blender 3D Pad',
+    child: SizedBox(
+      width: 48,
+      height: 48,
+      child: Material(
+        color: p.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(p.buttonRadius),
+          side: BorderSide(color: p.borderControl),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(p.buttonRadius),
+          onTap: () {
+            if (widget.haptics) HapticFeedback.selectionClick();
+            widget.onOpenBlender!();
+          },
+          child: Icon(Icons.view_in_ar_rounded, size: 19, color: p.signalText),
         ),
       ),
     ),
@@ -637,6 +662,10 @@ class _DeckScreenState extends State<DeckScreen> {
                       const SizedBox(width: 8),
                       Expanded(child: _buildDeckTabs(p, decks, deck)),
                       const SizedBox(width: 8),
+                      if (widget.onOpenBlender != null) ...[
+                        _buildBlenderBtn(p),
+                        const SizedBox(width: 6),
+                      ],
                       _buildRotateBtn(p, true),
                       const SizedBox(width: 6),
                       _buildPadBtn(p),
@@ -652,6 +681,10 @@ class _DeckScreenState extends State<DeckScreen> {
                       const SizedBox(width: 8),
                       Expanded(child: _buildStatusPill(p, rttLabel)),
                       const SizedBox(width: 6),
+                      if (widget.onOpenBlender != null) ...[
+                        _buildBlenderBtn(p),
+                        const SizedBox(width: 6),
+                      ],
                       _buildRotateBtn(p, false),
                       const SizedBox(width: 6),
                       _buildPadBtn(p),

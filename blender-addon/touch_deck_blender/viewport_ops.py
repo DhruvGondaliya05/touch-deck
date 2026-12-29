@@ -86,6 +86,8 @@ def apply_orbit(context: Any, da: float, db: float) -> bool:
     local_right = rot @ Vector((1.0, 0.0, 0.0))
     pitch = Quaternion(local_right, -db * ORBIT_RAD_PER_PX)
     rv3d.view_rotation = (pitch @ rot).normalized()
+    if hasattr(rv3d, "update"):
+        rv3d.update()
     return True
 
 
@@ -99,6 +101,8 @@ def apply_pan(context: Any, da: float, db: float) -> bool:
     right = rv3d.view_rotation @ Vector((1.0, 0.0, 0.0))
     up = rv3d.view_rotation @ Vector((0.0, 1.0, 0.0))
     rv3d.view_location = rv3d.view_location - right * (da * scale) + up * (db * scale)
+    if hasattr(rv3d, "update"):
+        rv3d.update()
     return True
 
 
@@ -107,6 +111,8 @@ def apply_zoom(context: Any, delta: float) -> bool:
     if rv3d is None:
         return False
     rv3d.view_distance = clamp_zoom_distance(float(rv3d.view_distance), delta)
+    if hasattr(rv3d, "update"):
+        rv3d.update()
     return True
 
 

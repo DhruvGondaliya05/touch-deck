@@ -204,4 +204,68 @@ mod tests {
         assert_eq!(c.offset_us, 1_000);
         assert_eq!(c.uncertainty_us, 4_000);
     }
+
+    #[test]
+    fn scroll_key_unicode_media_zoom_round_trip() {
+        let sm = PointerMove {
+            epoch: 2,
+            seq: 5,
+            total_dx: -12,
+            total_dy: 240,
+            client_send_us: 1234,
+        };
+        let enc_sm = encode_scroll_move(sm);
+        assert_eq!(enc_sm.len(), SCROLL_MOVE_LEN);
+        assert_eq!(decode_datagram(&enc_sm), Ok(DatagramFrame::ScrollMove(sm)));
+
+        let se = PointerEnd {
+            epoch: 2,
+            seq: 6,
+            total_dx: 0,
+            total_dy: 360,
+            client_send_us: 5678,
+        };
+        assert_eq!(
+            decode_event_frame(&encode_scroll_end(se)),
+            Ok(EventFrame::ScrollEnd(se))
+        );
+
+        let ke = KeyEventMsg {
+            key: VirtualKey::Ctrl,
+            down: true,
+        };
+        assert_eq!(
+            decode_event_frame(&encode_key_event(ke)),
+            Ok(EventFrame::KeyEvent(ke))
+        );
+
+        let txt = "Héllo 😊";
+        let enc_txt = encode_unicode_text(txt).unwrap();
+        assert_eq!(
+            decode_event_frame(&enc_txt),
+            Ok(EventFrame::UnicodeText(txt.to_string()))
+        );
+        assert_eq!(
+            encode_unicode_text(&"a".repeat(MAX_UNICODE_TEXT_BYTES + 1)),
+            Err(ProtocolError::InvalidPayload)
+        );
+        assert_eq!(encode_unicode_text(""), Err(ProtocolError::InvalidPayload));
+        assert_eq!(
+            encode_unicode_text("a\0b"),
+            Err(ProtocolError::InvalidPayload)
+        );
+
+        assert_eq!(
+            decode_event_frame(&encode_media_key(MediaAction::PlayPause)),
+            Ok(EventFrame::MediaKey(MediaAction::PlayPause))
+        );
+        assert_eq!(
+            decode_event_frame(&encode_zoom_step(120)),
+            Ok(EventFrame::ZoomStep(120))
+        );
+        assert_eq!(
+            decode_event_frame(&encode_zoom_step(0)),
+            Err(ProtocolError::InvalidPayload)
+        );
+    }
 }

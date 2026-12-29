@@ -21,13 +21,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, oneshot};
-use touch_deck_input::{InputBackend, InputMouseButton};
+use touch_deck_input::{InputBackend, InputKey, InputMediaKey, InputMouseButton};
 use touch_deck_protocol::{
-    CERT_FP_LEN, ControlFrame, EventFrame, HEADER_LEN, MAX_CONTROL_FRAME_LEN, MAX_DATAGRAM_LEN,
-    MouseBtn, PROTOCOL_VERSION, PairReply, PairStatus, PointerTracker, PongMsg, QrPayload,
-    ReconnectReply, ReconnectStatus, RollingWindow, SummaryStats, TrackerUpdate,
-    decode_control_frame, decode_event_frame, decode_pointer_move, encode_pair_reply, encode_pong,
-    encode_reconnect_reply, hex_encode, parse_raw_version,
+    CERT_FP_LEN, ControlFrame, DatagramFrame, EventFrame, HEADER_LEN, MAX_CONTROL_FRAME_LEN,
+    MAX_DATAGRAM_LEN, MediaAction, MouseBtn, PROTOCOL_VERSION, PairReply, PairStatus,
+    PointerTracker, PongMsg, QrPayload, ReconnectReply, ReconnectStatus, RollingWindow,
+    SummaryStats, TrackerUpdate, VirtualKey, decode_control_frame, decode_datagram,
+    decode_event_frame, encode_pair_reply, encode_pong, encode_reconnect_reply, hex_encode,
+    parse_raw_version,
 };
 
 pub const DEFAULT_PORT: u16 = 47830;
@@ -96,6 +97,7 @@ struct SharedState<B: InputBackend + Send + 'static> {
     rate_limiter: Mutex<RateLimiter>,
     backend: Mutex<B>,
     tracker: Mutex<PointerTracker>,
+    scroll_tracker: Mutex<PointerTracker>,
     input_stats: Mutex<RollingWindow<256>>,
     telemetry: Mutex<ServerMetrics>,
 }
@@ -180,6 +182,7 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
             )),
             backend: Mutex::new(backend),
             tracker: Mutex::new(PointerTracker::new()),
+            scroll_tracker: Mutex::new(PointerTracker::new()),
             input_stats: Mutex::new(RollingWindow::new()),
             telemetry: Mutex::new(metrics),
         });
@@ -858,6 +861,9 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
     if let Ok(mut tracker) = shared.tracker.lock() {
         tracker.reset();
     }
+    if let Ok(mut stracker) = shared.scroll_tracker.lock() {
+        stracker.reset();
+    }
     if let Ok(mut fp) = shared.active_client_fp.lock() {
         *fp = Some(phone_fp_hex.clone());
     }
@@ -955,6 +961,56 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
                             backend.set_mouse_button(mapped, btn.down);
                         }
                     }
+                    Ok(EventFrame::ScrollEnd(end)) => {
+                        if ev_shared.paused.load(Ordering::Relaxed) {
+                            continue;
+                        }
+                        let update = ev_shared
+                            .scroll_tracker
+                            .lock()
+                            .map(|mut tr| tr.apply_end(end))
+                            .unwrap_or(TrackerUpdate::Ignored);
+                        if let TrackerUpdate::Move { dx, dy } = update
+                            && let Ok(mut backend) = ev_shared.backend.lock()
+                        {
+                            backend.scroll(dx, dy);
+                        }
+                    }
+                    Ok(EventFrame::KeyEvent(ke)) => {
+                        if ev_shared.paused.load(Ordering::Relaxed) {
+                            continue;
+                        }
+                        let mapped = map_input_key(ke.key);
+                        if let Ok(mut backend) = ev_shared.backend.lock() {
+                            backend.set_key(mapped, ke.down);
+                        }
+                    }
+                    Ok(EventFrame::UnicodeText(text)) => {
+                        if ev_shared.paused.load(Ordering::Relaxed) {
+                            continue;
+                        }
+                        // Never log typed Unicode text.
+                        if let Ok(mut backend) = ev_shared.backend.lock() {
+                            backend.type_unicode(&text);
+                        }
+                    }
+                    Ok(EventFrame::MediaKey(action)) => {
+                        if ev_shared.paused.load(Ordering::Relaxed) {
+                            continue;
+                        }
+                        let mapped = map_media_key(action);
+                        if let Ok(mut backend) = ev_shared.backend.lock() {
+                            backend.media_key(mapped);
+                        }
+                    }
+                    Ok(EventFrame::ZoomStep(delta)) => {
+                        if ev_shared.paused.load(Ordering::Relaxed) {
+                            continue;
+                        }
+                        if let Ok(mut backend) = ev_shared.backend.lock() {
+                            backend.zoom(delta);
+                        }
+                    }
                     Ok(EventFrame::Bye) => break,
                     Err(_) => {
                         if let Ok(mut tel) = ev_shared.telemetry.lock() {
@@ -979,7 +1035,7 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
                 }
                 continue;
             }
-            let Ok(msg) = decode_pointer_move(&datagram) else {
+            let Ok(frame) = decode_datagram(&datagram) else {
                 if let Ok(mut tel) = dg_shared.telemetry.lock() {
                     tel.malformed_dropped += 1;
                 }
@@ -990,17 +1046,32 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
             if dg_shared.paused.load(Ordering::Relaxed) {
                 continue;
             }
-            let update = match dg_shared.tracker.lock() {
-                Ok(mut tr) => tr.apply_move(msg),
-                Err(_) => TrackerUpdate::Ignored,
-            };
-            if let TrackerUpdate::Move { dx, dy } = update {
-                if let Ok(mut backend) = dg_shared.backend.lock() {
-                    backend.move_pointer(dx, dy);
+            match frame {
+                DatagramFrame::PointerMove(msg) => {
+                    let update = match dg_shared.tracker.lock() {
+                        Ok(mut tr) => tr.apply_move(msg),
+                        Err(_) => TrackerUpdate::Ignored,
+                    };
+                    if let TrackerUpdate::Move { dx, dy } = update {
+                        if let Ok(mut backend) = dg_shared.backend.lock() {
+                            backend.move_pointer(dx, dy);
+                        }
+                        let elapsed = dg_shared.now_us().saturating_sub(t_recv);
+                        if let Ok(mut stats) = dg_shared.input_stats.lock() {
+                            stats.push(elapsed);
+                        }
+                    }
                 }
-                let elapsed = dg_shared.now_us().saturating_sub(t_recv);
-                if let Ok(mut stats) = dg_shared.input_stats.lock() {
-                    stats.push(elapsed);
+                DatagramFrame::ScrollMove(msg) => {
+                    let update = match dg_shared.scroll_tracker.lock() {
+                        Ok(mut tr) => tr.apply_move(msg),
+                        Err(_) => TrackerUpdate::Ignored,
+                    };
+                    if let TrackerUpdate::Move { dx, dy } = update
+                        && let Ok(mut backend) = dg_shared.backend.lock()
+                    {
+                        backend.scroll(dx, dy);
+                    }
                 }
             }
             if count & 0x0F == 0
@@ -1054,5 +1125,48 @@ fn cleanup_client<B: InputBackend + Send + 'static>(shared: &Arc<SharedState<B>>
         tel.client_name = None;
         tel.client_addr = None;
         tel.client_fp_short = None;
+    }
+}
+
+fn map_input_key(key: VirtualKey) -> InputKey {
+    match key {
+        VirtualKey::Ctrl => InputKey::Ctrl,
+        VirtualKey::Shift => InputKey::Shift,
+        VirtualKey::Alt => InputKey::Alt,
+        VirtualKey::Win => InputKey::Win,
+        VirtualKey::Enter => InputKey::Enter,
+        VirtualKey::Backspace => InputKey::Backspace,
+        VirtualKey::Tab => InputKey::Tab,
+        VirtualKey::Escape => InputKey::Escape,
+        VirtualKey::Delete => InputKey::Delete,
+        VirtualKey::Space => InputKey::Space,
+        VirtualKey::Home => InputKey::Home,
+        VirtualKey::End => InputKey::End,
+        VirtualKey::PageUp => InputKey::PageUp,
+        VirtualKey::PageDown => InputKey::PageDown,
+        VirtualKey::ArrowLeft => InputKey::ArrowLeft,
+        VirtualKey::ArrowRight => InputKey::ArrowRight,
+        VirtualKey::ArrowUp => InputKey::ArrowUp,
+        VirtualKey::ArrowDown => InputKey::ArrowDown,
+        VirtualKey::KeyA => InputKey::KeyA,
+        VirtualKey::KeyC => InputKey::KeyC,
+        VirtualKey::KeyF => InputKey::KeyF,
+        VirtualKey::KeyS => InputKey::KeyS,
+        VirtualKey::KeyV => InputKey::KeyV,
+        VirtualKey::KeyW => InputKey::KeyW,
+        VirtualKey::KeyX => InputKey::KeyX,
+        VirtualKey::KeyY => InputKey::KeyY,
+        VirtualKey::KeyZ => InputKey::KeyZ,
+    }
+}
+
+fn map_media_key(action: MediaAction) -> InputMediaKey {
+    match action {
+        MediaAction::PlayPause => InputMediaKey::PlayPause,
+        MediaAction::Next => InputMediaKey::Next,
+        MediaAction::Previous => InputMediaKey::Previous,
+        MediaAction::VolumeDown => InputMediaKey::VolumeDown,
+        MediaAction::VolumeUp => InputMediaKey::VolumeUp,
+        MediaAction::Mute => InputMediaKey::Mute,
     }
 }

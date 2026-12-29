@@ -3,6 +3,8 @@
 //! Automated tests always use [`FakeInputBackend`] so they never move the real
 //! mouse or press real keys.
 
+use std::collections::HashSet;
+
 #[cfg(windows)]
 mod windows_backend;
 
@@ -16,6 +18,49 @@ pub enum InputMouseButton {
     Right,
 }
 
+/// Safe allowlist of keyboard keys mapped by the input backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InputKey {
+    Ctrl,
+    Shift,
+    Alt,
+    Win,
+    Enter,
+    Backspace,
+    Tab,
+    Escape,
+    Delete,
+    Space,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    ArrowLeft,
+    ArrowRight,
+    ArrowUp,
+    ArrowDown,
+    KeyA,
+    KeyC,
+    KeyF,
+    KeyS,
+    KeyV,
+    KeyW,
+    KeyX,
+    KeyY,
+    KeyZ,
+}
+
+/// Safe media and volume controls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InputMediaKey {
+    PlayPause,
+    Next,
+    Previous,
+    VolumeDown,
+    VolumeUp,
+    Mute,
+}
+
 /// Platform-independent interface for injecting PC input safely.
 pub trait InputBackend {
     /// Move the pointer by a relative delta in pixels.
@@ -23,6 +68,22 @@ pub trait InputBackend {
 
     /// Press or release a mouse button.
     fn set_mouse_button(&mut self, button: InputMouseButton, down: bool);
+
+    /// Scroll horizontally (`dx`) and vertically (`dy`) in Win32 wheel units
+    /// (`120` = one standard wheel notch; positive `dy` scrolls up).
+    fn scroll(&mut self, dx: i32, dy: i32);
+
+    /// Emit one atomic zoom step (`Ctrl` + vertical wheel delta).
+    fn zoom(&mut self, delta: i16);
+
+    /// Press or release a keyboard key.
+    fn set_key(&mut self, key: InputKey, down: bool);
+
+    /// Type a validated Unicode string (never logged).
+    fn type_unicode(&mut self, text: &str);
+
+    /// Tap a media or volume key.
+    fn media_key(&mut self, action: InputMediaKey);
 
     /// Release every held key, mouse button, and virtual gamepad input.
     ///
@@ -34,15 +95,27 @@ pub trait InputBackend {
 #[derive(Debug, Default)]
 pub struct FakeInputBackend {
     pub moves: Vec<(i32, i32)>,
+    pub scrolls: Vec<(i32, i32)>,
+    pub zooms: Vec<i16>,
     pub button_events: Vec<(InputMouseButton, bool)>,
+    pub key_events: Vec<(InputKey, bool)>,
+    pub unicode_typed: Vec<String>,
+    pub media_events: Vec<InputMediaKey>,
     pub held_left: bool,
     pub held_right: bool,
+    pub held_keys: HashSet<InputKey>,
     pub release_all_calls: usize,
 }
 
 impl FakeInputBackend {
     pub fn total_move(&self) -> (i32, i32) {
         self.moves
+            .iter()
+            .fold((0, 0), |(ax, ay), &(dx, dy)| (ax + dx, ay + dy))
+    }
+
+    pub fn total_scroll(&self) -> (i32, i32) {
+        self.scrolls
             .iter()
             .fold((0, 0), |(ax, ay), &(dx, dy)| (ax + dx, ay + dy))
     }
@@ -61,6 +134,35 @@ impl InputBackend for FakeInputBackend {
         }
     }
 
+    fn scroll(&mut self, dx: i32, dy: i32) {
+        if dx != 0 || dy != 0 {
+            self.scrolls.push((dx, dy));
+        }
+    }
+
+    fn zoom(&mut self, delta: i16) {
+        if delta != 0 {
+            self.zooms.push(delta);
+        }
+    }
+
+    fn set_key(&mut self, key: InputKey, down: bool) {
+        self.key_events.push((key, down));
+        if down {
+            self.held_keys.insert(key);
+        } else {
+            self.held_keys.remove(&key);
+        }
+    }
+
+    fn type_unicode(&mut self, text: &str) {
+        self.unicode_typed.push(text.to_string());
+    }
+
+    fn media_key(&mut self, action: InputMediaKey) {
+        self.media_events.push(action);
+    }
+
     fn release_all(&mut self) {
         self.release_all_calls += 1;
         if self.held_left {
@@ -70,6 +172,10 @@ impl InputBackend for FakeInputBackend {
         if self.held_right {
             self.held_right = false;
             self.button_events.push((InputMouseButton::Right, false));
+        }
+        let keys: Vec<InputKey> = self.held_keys.drain().collect();
+        for k in keys {
+            self.key_events.push((k, false));
         }
     }
 }
@@ -97,5 +203,24 @@ mod tests {
                 (InputMouseButton::Left, false),
             ]
         );
+    }
+
+    #[test]
+    fn fake_backend_releases_held_keys_and_records_extended_input() {
+        let mut backend = FakeInputBackend::default();
+        backend.set_key(InputKey::Ctrl, true);
+        backend.set_key(InputKey::Shift, true);
+        backend.scroll(10, -120);
+        backend.zoom(120);
+        backend.type_unicode("hi");
+        backend.media_key(InputMediaKey::Mute);
+
+        assert_eq!(backend.held_keys.len(), 2);
+        backend.release_all();
+        assert!(backend.held_keys.is_empty());
+        assert_eq!(backend.total_scroll(), (10, -120));
+        assert_eq!(backend.zooms, vec![120]);
+        assert_eq!(backend.unicode_typed, vec!["hi".to_string()]);
+        assert_eq!(backend.media_events, vec![InputMediaKey::Mute]);
     }
 }

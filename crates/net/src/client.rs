@@ -10,11 +10,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use touch_deck_protocol::{
-    CERT_FP_LEN, ClockEstimator, ControlFrame, HEADER_LEN, MAX_CONTROL_FRAME_LEN, MouseBtn,
-    MouseButtonMsg, PairRequest, PairStatus, PingMsg, PointerEnd, PointerMove, QrPayload,
-    ReconnectHello, ReconnectStatus, RollingWindow, SummaryStats, decode_control_frame, encode_bye,
-    encode_heartbeat, encode_mouse_button, encode_pair_request, encode_ping, encode_pointer_end,
-    encode_pointer_move, encode_reconnect_hello, hex_decode_exact,
+    CERT_FP_LEN, ClockEstimator, ControlFrame, HEADER_LEN, KeyEventMsg, MAX_CONTROL_FRAME_LEN,
+    MAX_UNICODE_TEXT_BYTES, MediaAction, MouseBtn, MouseButtonMsg, PairRequest, PairStatus,
+    PingMsg, PointerEnd, PointerMove, QrPayload, ReconnectHello, ReconnectStatus, RollingWindow,
+    SummaryStats, VirtualKey, decode_control_frame, encode_bye, encode_heartbeat, encode_key_event,
+    encode_media_key, encode_mouse_button, encode_pair_request, encode_ping, encode_pointer_end,
+    encode_pointer_move, encode_reconnect_hello, encode_scroll_end, encode_scroll_move,
+    encode_unicode_text, encode_zoom_step, hex_decode_exact,
 };
 
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(500);
@@ -46,6 +48,11 @@ pub struct ClientMetrics {
 enum OutgoingEvent {
     PointerEnd(PointerEnd),
     MouseButton(MouseButtonMsg),
+    ScrollEnd(PointerEnd),
+    KeyEvent(KeyEventMsg),
+    UnicodeText(String),
+    MediaKey(MediaAction),
+    ZoomStep(i16),
     Bye,
 }
 
@@ -362,6 +369,25 @@ impl TouchDeckClient {
                     OutgoingEvent::MouseButton(btn) => {
                         write_framed(&mut ev_send, &encode_mouse_button(btn)).await
                     }
+                    OutgoingEvent::ScrollEnd(end) => {
+                        write_framed(&mut ev_send, &encode_scroll_end(end)).await
+                    }
+                    OutgoingEvent::KeyEvent(ke) => {
+                        write_framed(&mut ev_send, &encode_key_event(ke)).await
+                    }
+                    OutgoingEvent::UnicodeText(text) => {
+                        if let Ok(bytes) = encode_unicode_text(&text) {
+                            write_framed(&mut ev_send, &bytes).await
+                        } else {
+                            Ok(())
+                        }
+                    }
+                    OutgoingEvent::MediaKey(action) => {
+                        write_framed(&mut ev_send, &encode_media_key(action)).await
+                    }
+                    OutgoingEvent::ZoomStep(delta) => {
+                        write_framed(&mut ev_send, &encode_zoom_step(delta)).await
+                    }
                     OutgoingEvent::Bye => {
                         let _ = write_framed(&mut ev_send, &encode_bye()).await;
                         break;
@@ -494,6 +520,64 @@ impl TouchDeckClient {
         let _ = self
             .event_tx
             .send(OutgoingEvent::MouseButton(MouseButtonMsg { button, down }));
+    }
+
+    #[inline]
+    pub fn send_scroll_move(&self, epoch: u32, seq: u32, total_dx: i32, total_dy: i32) {
+        let bytes = encode_scroll_move(PointerMove {
+            epoch,
+            seq,
+            total_dx,
+            total_dy,
+            client_send_us: self.shared.now_us(),
+        });
+        let _ = self.conn.send_datagram(bytes.to_vec().into());
+    }
+
+    pub fn send_scroll_end(&self, epoch: u32, seq: u32, total_dx: i32, total_dy: i32) {
+        let _ = self.event_tx.send(OutgoingEvent::ScrollEnd(PointerEnd {
+            epoch,
+            seq,
+            total_dx,
+            total_dy,
+            client_send_us: self.shared.now_us(),
+        }));
+    }
+
+    pub fn send_key_event(&self, key: VirtualKey, down: bool) {
+        let _ = self
+            .event_tx
+            .send(OutgoingEvent::KeyEvent(KeyEventMsg { key, down }));
+    }
+
+    /// Safely split any UTF-8 string into valid chunks ≤ `MAX_UNICODE_TEXT_BYTES`
+    /// without splitting multi-byte characters or logging text.
+    pub fn send_unicode_text(&self, text: &str) {
+        let mut start = 0;
+        while start < text.len() {
+            let mut end = (start + MAX_UNICODE_TEXT_BYTES).min(text.len());
+            while end > start && !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            if end == start {
+                break;
+            }
+            let chunk = text[start..end].replace('\0', "");
+            if !chunk.is_empty() {
+                let _ = self.event_tx.send(OutgoingEvent::UnicodeText(chunk));
+            }
+            start = end;
+        }
+    }
+
+    pub fn send_media_key(&self, action: MediaAction) {
+        let _ = self.event_tx.send(OutgoingEvent::MediaKey(action));
+    }
+
+    pub fn send_zoom_step(&self, delta: i16) {
+        if delta != 0 {
+            let _ = self.event_tx.send(OutgoingEvent::ZoomStep(delta));
+        }
     }
 
     pub fn metrics(&self) -> ClientMetrics {

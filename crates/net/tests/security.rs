@@ -339,3 +339,76 @@ async fn datagram_safety_heartbeat_timeout_and_pause() {
 
     server.stop().await;
 }
+
+#[tokio::test]
+async fn scroll_unicode_media_zoom_and_held_key_release_on_pause() {
+    use touch_deck_input::{InputKey, InputMediaKey};
+    use touch_deck_protocol::{MediaAction, VirtualKey, encode_scroll_move};
+
+    let server = make_server();
+    let qr = server.start_pairing().unwrap();
+    let phone = generate_identity("M4Phone").unwrap();
+    let task = tokio::spawn(async move {
+        TouchDeckClient::pair_with_qr(&phone, "M4Phone", &qr.qr_json, |_| {}).await
+    });
+    assert!(
+        wait_for(Duration::from_secs(2), || server
+            .metrics()
+            .pending_approval
+            .is_some())
+        .await
+    );
+    assert!(server.respond_approval(true));
+    let (client, _) = task.await.unwrap().unwrap();
+
+    // Loss-tolerant scroll (seq 2 before seq 1) + reliable ScrollEnd.
+    let s2 = encode_scroll_move(PointerMove {
+        epoch: 1,
+        seq: 2,
+        total_dx: 0,
+        total_dy: -120,
+        client_send_us: 2,
+    });
+    let s1 = encode_scroll_move(PointerMove {
+        epoch: 1,
+        seq: 1,
+        total_dx: 0,
+        total_dy: -40,
+        client_send_us: 1,
+    });
+    client.send_raw_datagram(s2.to_vec()).unwrap();
+    tokio::time::sleep(Duration::from_millis(15)).await;
+    client.send_raw_datagram(s1.to_vec()).unwrap();
+    client.send_scroll_end(1, 3, 20, -240);
+
+    // Unicode (including multi-byte + emoji), media, zoom, and held Ctrl key.
+    client.send_unicode_text("Café 😊");
+    client.send_media_key(MediaAction::PlayPause);
+    client.send_zoom_step(120);
+    client.send_key_event(VirtualKey::Ctrl, true);
+
+    assert!(
+        wait_for(Duration::from_secs(2), || server.with_backend(|b| {
+            b.total_scroll() == (20, -240)
+                && b.unicode_typed.join("") == "Café 😊"
+                && b.media_events == vec![InputMediaKey::PlayPause]
+                && b.zooms == vec![120]
+                && b.held_keys.contains(&InputKey::Ctrl)
+        }))
+        .await
+    );
+
+    // Pause must release held modifier keys immediately.
+    server.set_paused(true);
+    assert!(server.with_backend(|b| b.held_keys.is_empty()));
+
+    // Input sent while paused must be ignored.
+    client.send_media_key(MediaAction::Mute);
+    tokio::time::sleep(Duration::from_millis(40)).await;
+    assert_eq!(
+        server.with_backend(|b| b.media_events.clone()),
+        vec![InputMediaKey::PlayPause]
+    );
+
+    server.stop().await;
+}

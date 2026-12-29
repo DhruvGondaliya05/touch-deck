@@ -73,21 +73,63 @@ void sendPointerEnd({
 void sendMouseButton({required bool right, required bool down}) =>
     RustLib.instance.api.crateApiSendMouseButton(right: right, down: down);
 
+/// Send a loss-tolerant running-total scroll datagram (Win32 wheel units).
+void sendScrollMove({
+  required int epoch,
+  required int seq,
+  required int totalDx,
+  required int totalDy,
+}) => RustLib.instance.api.crateApiSendScrollMove(
+  epoch: epoch,
+  seq: seq,
+  totalDx: totalDx,
+  totalDy: totalDy,
+);
+
+/// Send the reliable final scroll total and close the scroll gesture epoch.
+void sendScrollEnd({
+  required int epoch,
+  required int seq,
+  required int totalDx,
+  required int totalDy,
+}) => RustLib.instance.api.crateApiSendScrollEnd(
+  epoch: epoch,
+  seq: seq,
+  totalDx: totalDx,
+  totalDy: totalDy,
+);
+
+/// Press or release a safe allowlisted keyboard key by protocol tag.
+void sendKeyEvent({required int keyCode, required bool down}) =>
+    RustLib.instance.api.crateApiSendKeyEvent(keyCode: keyCode, down: down);
+
+/// Send validated Unicode text (split into safe chunks; never logged).
+void sendUnicodeText({required String text}) =>
+    RustLib.instance.api.crateApiSendUnicodeText(text: text);
+
+/// Trigger a safe media or volume action by protocol tag.
+void sendMediaKey({required int actionCode}) =>
+    RustLib.instance.api.crateApiSendMediaKey(actionCode: actionCode);
+
+/// Send an atomic Ctrl+wheel zoom step (`120` zoom in, `-120` zoom out).
+void sendZoomStep({required int delta}) =>
+    RustLib.instance.api.crateApiSendZoomStep(delta: delta);
+
 /// Fetch the latest latency and connection stats snapshot.
 MetricsSnapshot getMetrics() => RustLib.instance.api.crateApiGetMetrics();
 
 class MetricsSnapshot {
   final bool connected;
   final String fpShort;
-  final int packetsSent;
-  final int pingCount;
-  final int rttMinUs;
-  final int rttMedianUs;
-  final int rttP95Us;
-  final int rttMaxUs;
+  final BigInt packetsSent;
+  final BigInt pingCount;
+  final BigInt rttMinUs;
+  final BigInt rttMedianUs;
+  final BigInt rttP95Us;
+  final BigInt rttMaxUs;
   final bool hasOneWay;
-  final int oneWayEstUs;
-  final int oneWayUncertaintyUs;
+  final PlatformInt64 oneWayEstUs;
+  final BigInt oneWayUncertaintyUs;
   final String? lastError;
 
   const MetricsSnapshot({

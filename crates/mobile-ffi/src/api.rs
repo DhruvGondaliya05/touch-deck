@@ -6,7 +6,7 @@ use tokio::runtime::Runtime;
 use touch_deck_net::{
     TouchDeckClient, deserialize_identity_blob, generate_identity, serialize_identity_blob,
 };
-use touch_deck_protocol::MouseBtn;
+use touch_deck_protocol::{MediaAction, MouseBtn, VirtualKey};
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static CLIENT: OnceLock<Mutex<Option<TouchDeckClient>>> = OnceLock::new();
@@ -176,6 +176,76 @@ pub fn send_mouse_button(right: bool, down: bool) {
                 MouseBtn::Left
             };
             client.send_mouse_button(btn, down);
+        }
+    }
+}
+
+/// Send a loss-tolerant running-total scroll datagram (Win32 wheel units).
+#[flutter_rust_bridge::frb(sync)]
+pub fn send_scroll_move(epoch: u32, seq: u32, total_dx: i32, total_dy: i32) {
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            client.send_scroll_move(epoch, seq, total_dx, total_dy);
+        }
+    }
+}
+
+/// Send the reliable final scroll total and close the scroll gesture epoch.
+#[flutter_rust_bridge::frb(sync)]
+pub fn send_scroll_end(epoch: u32, seq: u32, total_dx: i32, total_dy: i32) {
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            client.send_scroll_end(epoch, seq, total_dx, total_dy);
+        }
+    }
+}
+
+/// Press or release a safe allowlisted keyboard key by protocol tag.
+#[flutter_rust_bridge::frb(sync)]
+pub fn send_key_event(key_code: u8, down: bool) {
+    if let Some(key) = VirtualKey::from_u8(key_code) {
+        if let Ok(guard) = client_slot().lock() {
+            if let Some(client) = guard.as_ref() {
+                client.send_key_event(key, down);
+            }
+        }
+    }
+}
+
+/// Send validated Unicode text (split into safe chunks; never logged).
+#[flutter_rust_bridge::frb(sync)]
+pub fn send_unicode_text(text: String) {
+    if text.is_empty() {
+        return;
+    }
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            client.send_unicode_text(&text);
+        }
+    }
+}
+
+/// Trigger a safe media or volume action by protocol tag.
+#[flutter_rust_bridge::frb(sync)]
+pub fn send_media_key(action_code: u8) {
+    if let Some(action) = MediaAction::from_u8(action_code) {
+        if let Ok(guard) = client_slot().lock() {
+            if let Some(client) = guard.as_ref() {
+                client.send_media_key(action);
+            }
+        }
+    }
+}
+
+/// Send an atomic Ctrl+wheel zoom step (`120` zoom in, `-120` zoom out).
+#[flutter_rust_bridge::frb(sync)]
+pub fn send_zoom_step(delta: i16) {
+    if delta == 0 {
+        return;
+    }
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            client.send_zoom_step(delta);
         }
     }
 }

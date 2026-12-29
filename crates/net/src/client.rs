@@ -1,28 +1,39 @@
-//! Milestone 1 QUIC experiment client (shared by Android via `mobile-ffi` and
-//! by loopback integration tests).
+//! Touch Deck QUIC mTLS client (shared by Android via `mobile-ffi` and by
+//! security loopback tests).
 
-use crate::auth::normalize_secret_code;
-use crate::tls::{build_client_config, format_fp_prefix};
+use crate::identity::{DeviceIdentity, format_sas_code, format_short_fp};
+use crate::tls::build_client_config;
 use quinn::{Connection, Endpoint, RecvStream, SendStream};
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use touch_deck_protocol::{
-    AuthStatus, ClientHello, ClockEstimator, ControlFrame, HEADER_LEN, MAX_CONTROL_FRAME_LEN,
-    MouseBtn, MouseButtonMsg, PingMsg, PointerEnd, PointerMove, RollingWindow, SummaryStats,
-    decode_control_frame, encode_bye, encode_client_hello, encode_heartbeat, encode_mouse_button,
-    encode_ping, encode_pointer_end, encode_pointer_move,
+    CERT_FP_LEN, ClockEstimator, ControlFrame, HEADER_LEN, MAX_CONTROL_FRAME_LEN, MouseBtn,
+    MouseButtonMsg, PairRequest, PairStatus, PingMsg, PointerEnd, PointerMove, QrPayload,
+    ReconnectHello, ReconnectStatus, RollingWindow, SummaryStats, decode_control_frame, encode_bye,
+    encode_heartbeat, encode_mouse_button, encode_pair_request, encode_ping, encode_pointer_end,
+    encode_pointer_move, encode_reconnect_hello, hex_decode_exact,
 };
 
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(500);
 pub const PING_INTERVAL: Duration = Duration::from_millis(100);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const APPROVAL_WAIT_TIMEOUT: Duration = Duration::from_secs(95);
+
+#[derive(Debug, Clone)]
+pub struct PairedPcInfo {
+    pub pc_name: String,
+    pub pc_fp_hex: String,
+    pub pc_fp_short: String,
+    pub last_addr: String,
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct ClientMetrics {
     pub connected: bool,
-    pub fp_prefix: String,
+    pub fp_short: String,
     pub packets_sent: u64,
     pub ping_count: u64,
     pub rtt: SummaryStats,
@@ -46,7 +57,7 @@ struct ClientShared {
     clock_est: Mutex<ClockEstimator<32>>,
     last_one_way: Mutex<Option<(i64, u64)>>,
     last_error: Mutex<Option<String>>,
-    fp_prefix: String,
+    fp_short: String,
 }
 
 impl ClientShared {
@@ -55,8 +66,8 @@ impl ClientShared {
     }
 }
 
-/// Active client connection to the PC experiment server.
-pub struct ExperimentClient {
+/// Active mTLS connection to a paired PC.
+pub struct TouchDeckClient {
     conn: Connection,
     endpoint: Endpoint,
     shared: Arc<ClientShared>,
@@ -92,81 +103,237 @@ async fn write_framed(stream: &mut SendStream, payload: &[u8]) -> Result<(), ()>
         .map_err(|_| ())
 }
 
-impl ExperimentClient {
-    /// Connect to `server_addr` and authenticate with `secret_code_str`.
-    pub async fn connect(server_addr: SocketAddr, secret_code_str: &str) -> Result<Self, String> {
-        let code = normalize_secret_code(secret_code_str)
-            .ok_or_else(|| "Secret code must be 8 characters (like ABCD-2345).".to_string())?;
+async fn dial_pinned(
+    identity: &DeviceIdentity,
+    pc_fp: [u8; CERT_FP_LEN],
+    addr: SocketAddr,
+) -> Result<(Endpoint, Connection), String> {
+    let client_config = build_client_config(identity, pc_fp)?;
+    let mut endpoint = Endpoint::client(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0))
+        .map_err(|e| format!("failed to open UDP socket: {e}"))?;
+    endpoint.set_default_client_config(client_config);
 
-        let (client_config, seen_prefix) = build_client_config()?;
-        let mut endpoint = Endpoint::client(SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), 0))
-            .map_err(|e| format!("failed to open UDP socket: {e}"))?;
-        endpoint.set_default_client_config(client_config);
+    let connecting = endpoint
+        .connect(addr, "touch-deck.local")
+        .map_err(|e| format!("connect failed: {e}"))?;
+    let conn = tokio::time::timeout(CONNECT_TIMEOUT, connecting)
+        .await
+        .map_err(|_| "Timed out connecting to PC (check Wi-Fi and Windows Firewall).".to_string())?
+        .map_err(|e| {
+            format!("Secure handshake failed (certificate mismatch or unapproved): {e}")
+        })?;
+    Ok((endpoint, conn))
+}
 
-        let connecting = endpoint
-            .connect(server_addr, "touch-deck.local")
-            .map_err(|e| format!("connect failed: {e}"))?;
-        let conn = tokio::time::timeout(Duration::from_secs(5), connecting)
+impl TouchDeckClient {
+    /// Scan-and-pair flow: strictly pins the QR fingerprint, sends the 128-bit
+    /// one-time token, reports the 6-digit SAS code via `on_sas_code`, and
+    /// transitions directly into an active session once the owner clicks Allow.
+    pub async fn pair_with_qr(
+        identity: &DeviceIdentity,
+        phone_name: &str,
+        qr_json: &str,
+        on_sas_code: impl FnOnce(String),
+    ) -> Result<(Self, PairedPcInfo), String> {
+        let validated = QrPayload::parse_and_validate(qr_json)
+            .map_err(|e| format!("Invalid QR code: {e:?}"))?;
+        let parsed = validated.payload;
+        let pc_fp = validated.fp;
+        let token = validated.token;
+        let valid_ips = validated.ips;
+
+        let mut last_err = String::from("Could not reach PC.");
+        let mut connected_pair = None;
+        for ip in valid_ips {
+            let addr = SocketAddr::new(IpAddr::V4(ip), parsed.port);
+            match dial_pinned(identity, pc_fp, addr).await {
+                Ok((ep, conn)) => {
+                    connected_pair = Some((ep, conn, addr));
+                    break;
+                }
+                Err(e) => last_err = e,
+            }
+        }
+        let (endpoint, conn, addr) = connected_pair.ok_or(last_err)?;
+
+        let (mut ctrl_send, mut ctrl_recv) = conn
+            .open_bi()
             .await
-            .map_err(|_| {
-                "Timed out connecting to PC (check IP:port and Windows Firewall).".to_string()
-            })?
-            .map_err(|e| format!("QUIC handshake failed: {e}"))?;
+            .map_err(|e| format!("failed to open pairing stream: {e}"))?;
+
+        let epoch_start = Instant::now();
+        let req_bytes = encode_pair_request(&PairRequest {
+            token,
+            phone_name: phone_name.to_string(),
+            client_send_us: epoch_start.elapsed().as_micros() as u64,
+        })
+        .map_err(|_| "Invalid phone name.".to_string())?;
+
+        write_framed(&mut ctrl_send, &req_bytes)
+            .await
+            .map_err(|_| "Failed to send pairing request.".to_string())?;
+
+        let mut buf = [0u8; MAX_CONTROL_FRAME_LEN];
+        let len = tokio::time::timeout(CONNECT_TIMEOUT, read_framed(&mut ctrl_recv, &mut buf))
+            .await
+            .map_err(|_| "Timed out waiting for PC pairing reply.".to_string())?
+            .map_err(|_| "PC closed connection during pairing.".to_string())?;
+
+        let first_reply = match decode_control_frame(&buf[..len]) {
+            Ok(ControlFrame::PairReply(r)) => r,
+            _ => return Err("Unexpected pairing reply from PC.".to_string()),
+        };
+
+        match first_reply.status {
+            PairStatus::PendingApproval => {
+                on_sas_code(format_sas_code(&first_reply.sas_code));
+            }
+            PairStatus::InvalidToken => {
+                conn.close(1u32.into(), b"invalid token");
+                return Err(
+                    "Pairing code invalid or already used. Click Add device on PC for a new QR."
+                        .to_string(),
+                );
+            }
+            PairStatus::ExpiredToken => {
+                conn.close(1u32.into(), b"expired token");
+                return Err(
+                    "QR code expired (2-minute limit). Click Add device on PC for a new QR."
+                        .to_string(),
+                );
+            }
+            PairStatus::RateLimited => {
+                conn.close(2u32.into(), b"rate limited");
+                return Err("Too many failed pairing attempts. Wait 30 seconds.".to_string());
+            }
+            PairStatus::Busy => {
+                conn.close(3u32.into(), b"busy");
+                return Err("Another pairing request is waiting on the PC.".to_string());
+            }
+            PairStatus::BadVersion => {
+                conn.close(4u32.into(), b"bad version");
+                return Err("App version mismatch between phone and PC.".to_string());
+            }
+            PairStatus::Denied => {
+                conn.close(5u32.into(), b"denied");
+                return Err("Pairing was denied on the PC.".to_string());
+            }
+            PairStatus::Approved => {}
+        }
+
+        if first_reply.status == PairStatus::PendingApproval {
+            let len2 =
+                tokio::time::timeout(APPROVAL_WAIT_TIMEOUT, read_framed(&mut ctrl_recv, &mut buf))
+                    .await
+                    .map_err(|_| "Approval timed out on PC.".to_string())?
+                    .map_err(|_| "Pairing canceled or PC closed connection.".to_string())?;
+
+            let final_reply = match decode_control_frame(&buf[..len2]) {
+                Ok(ControlFrame::PairReply(r)) => r,
+                _ => return Err("Unexpected approval reply from PC.".to_string()),
+            };
+            match final_reply.status {
+                PairStatus::Approved => {}
+                PairStatus::Denied => {
+                    conn.close(5u32.into(), b"denied");
+                    return Err("Pairing was denied on the PC.".to_string());
+                }
+                _ => {
+                    conn.close(5u32.into(), b"not approved");
+                    return Err("Pairing was not approved.".to_string());
+                }
+            }
+        }
+
+        let pc_info = PairedPcInfo {
+            pc_name: parsed.name,
+            pc_fp_short: format_short_fp(&parsed.fp),
+            pc_fp_hex: parsed.fp,
+            last_addr: addr.to_string(),
+        };
+        let client = Self::start_loops(
+            endpoint,
+            conn,
+            ctrl_send,
+            ctrl_recv,
+            epoch_start,
+            pc_info.pc_fp_short.clone(),
+        )
+        .await?;
+        Ok((client, pc_info))
+    }
+
+    /// Reconnect to an already-paired PC (no QR and no token).
+    pub async fn reconnect(
+        identity: &DeviceIdentity,
+        pc_fp_hex: &str,
+        server_addr: SocketAddr,
+    ) -> Result<Self, String> {
+        let pc_fp = hex_decode_exact::<CERT_FP_LEN>(pc_fp_hex)
+            .ok_or_else(|| "Saved PC fingerprint is invalid.".to_string())?;
+        let (endpoint, conn) = dial_pinned(identity, pc_fp, server_addr).await?;
 
         let (mut ctrl_send, mut ctrl_recv) = conn
             .open_bi()
             .await
             .map_err(|e| format!("failed to open control stream: {e}"))?;
-
         let epoch_start = Instant::now();
-        let hello = encode_client_hello(ClientHello {
-            secret_code: code,
+        let hello = encode_reconnect_hello(ReconnectHello {
             client_send_us: epoch_start.elapsed().as_micros() as u64,
         });
         write_framed(&mut ctrl_send, &hello)
             .await
-            .map_err(|_| "failed to send auth hello".to_string())?;
+            .map_err(|_| "Failed to send reconnect hello.".to_string())?;
 
         let mut buf = [0u8; MAX_CONTROL_FRAME_LEN];
-        let len = tokio::time::timeout(
-            Duration::from_secs(5),
-            read_framed(&mut ctrl_recv, &mut buf),
-        )
-        .await
-        .map_err(|_| "Timed out waiting for PC auth reply.".to_string())?
-        .map_err(|_| "PC closed connection during authentication.".to_string())?;
+        let len = tokio::time::timeout(CONNECT_TIMEOUT, read_framed(&mut ctrl_recv, &mut buf))
+            .await
+            .map_err(|_| "Timed out waiting for PC reply.".to_string())?
+            .map_err(|_| "PC closed connection.".to_string())?;
 
         let reply = match decode_control_frame(&buf[..len]) {
-            Ok(ControlFrame::ServerHello(h)) => h,
+            Ok(ControlFrame::ReconnectReply(r)) => r,
             _ => return Err("Unexpected reply from PC.".to_string()),
         };
 
         match reply.status {
-            AuthStatus::Accepted => {}
-            AuthStatus::InvalidCode => {
-                conn.close(1u32.into(), b"invalid code");
-                return Err("Wrong secret code.".to_string());
+            ReconnectStatus::Accepted => {}
+            ReconnectStatus::Revoked => {
+                conn.close(1u32.into(), b"revoked");
+                return Err(
+                    "This phone was removed on the PC. Scan a new QR code to pair again."
+                        .to_string(),
+                );
             }
-            AuthStatus::RateLimited => {
-                conn.close(2u32.into(), b"rate limited");
-                return Err("Too many wrong attempts. Wait 30 seconds and try again.".to_string());
-            }
-            AuthStatus::Busy => {
-                conn.close(3u32.into(), b"busy");
+            ReconnectStatus::Busy => {
+                conn.close(2u32.into(), b"busy");
                 return Err("Another phone is already connected to this PC.".to_string());
             }
-            AuthStatus::BadVersion => {
-                conn.close(4u32.into(), b"bad version");
+            ReconnectStatus::BadVersion => {
+                conn.close(3u32.into(), b"bad version");
                 return Err("App version mismatch between phone and PC.".to_string());
             }
         }
 
-        let captured_fp = seen_prefix
-            .lock()
-            .ok()
-            .and_then(|g| *g)
-            .unwrap_or(reply.fp_prefix);
+        Self::start_loops(
+            endpoint,
+            conn,
+            ctrl_send,
+            ctrl_recv,
+            epoch_start,
+            format_short_fp(pc_fp_hex),
+        )
+        .await
+    }
 
+    async fn start_loops(
+        endpoint: Endpoint,
+        conn: Connection,
+        mut ctrl_send: SendStream,
+        mut ctrl_recv: RecvStream,
+        epoch_start: Instant,
+        fp_short: String,
+    ) -> Result<Self, String> {
         let shared = Arc::new(ClientShared {
             epoch_start,
             connected: AtomicBool::new(true),
@@ -175,7 +342,7 @@ impl ExperimentClient {
             clock_est: Mutex::new(ClockEstimator::new()),
             last_one_way: Mutex::new(None),
             last_error: Mutex::new(None),
-            fp_prefix: format_fp_prefix(&captured_fp),
+            fp_short,
         });
 
         let (mut ev_send, _ev_recv) = conn
@@ -183,10 +350,8 @@ impl ExperimentClient {
             .await
             .map_err(|e| format!("failed to open event stream: {e}"))?;
         let (event_tx, mut event_rx) = mpsc::unbounded_channel::<OutgoingEvent>();
-
         let suppress_heartbeat = Arc::new(AtomicBool::new(false));
 
-        // Task 1: reliable discrete event writer (Stream B).
         let ev_shared = Arc::clone(&shared);
         let ev_task = tokio::spawn(async move {
             while let Some(ev) = event_rx.recv().await {
@@ -209,7 +374,6 @@ impl ExperimentClient {
             }
         });
 
-        // Task 2: Stream A writer (heartbeat 500 ms + ping 100 ms).
         let hb_shared = Arc::clone(&shared);
         let hb_suppress = Arc::clone(&suppress_heartbeat);
         let ctrl_write_task = tokio::spawn(async move {
@@ -246,7 +410,6 @@ impl ExperimentClient {
             }
         });
 
-        // Task 3: Stream A reader (Pong updates RTT and clock-offset estimate).
         let rd_shared = Arc::clone(&shared);
         let ctrl_read_task = tokio::spawn(async move {
             let mut rbuf = [0u8; MAX_CONTROL_FRAME_LEN];
@@ -265,8 +428,7 @@ impl ExperimentClient {
                         win.push(sample.rtt_us);
                     }
                     if let Ok(mut ow) = rd_shared.last_one_way.lock() {
-                        let leg_est = (sample.rtt_us / 2) as i64;
-                        *ow = Some((leg_est, sample.uncertainty_us));
+                        *ow = Some(((sample.rtt_us / 2) as i64, sample.uncertainty_us));
                     }
                 }
             }
@@ -286,20 +448,18 @@ impl ExperimentClient {
         })
     }
 
-    pub fn fingerprint_prefix_display(&self) -> String {
-        self.shared.fp_prefix.clone()
+    pub fn fp_short(&self) -> &str {
+        &self.shared.fp_short
     }
 
     pub fn is_connected(&self) -> bool {
         self.shared.connected.load(Ordering::Relaxed)
     }
 
-    /// Test helper: simulate silent network loss without closing the socket.
     pub fn set_heartbeat_suppressed(&self, suppressed: bool) {
         self.suppress_heartbeat.store(suppressed, Ordering::Relaxed);
     }
 
-    /// Send a loss-tolerant running-total pointer datagram immediately.
     #[inline]
     pub fn send_pointer_move(&self, epoch: u32, seq: u32, total_dx: i32, total_dy: i32) {
         let bytes = encode_pointer_move(PointerMove {
@@ -309,21 +469,17 @@ impl ExperimentClient {
             total_dy,
             client_send_us: self.shared.now_us(),
         });
-        // `bytes` is a fixed 29-byte stack array; copying into `Bytes` is tiny
-        // and required by `quinn::Connection::send_datagram`.
         if self.conn.send_datagram(bytes.to_vec().into()).is_ok() {
             self.shared.packets_sent.fetch_add(1, Ordering::Relaxed);
         }
     }
 
-    /// Send a raw datagram (used by loopback tests for reordering/malformed tests).
     pub fn send_raw_datagram(&self, payload: Vec<u8>) -> Result<(), String> {
         self.conn
             .send_datagram(payload.into())
             .map_err(|e| format!("send_datagram failed: {e}"))
     }
 
-    /// Send the reliable finger-lift final total and close the gesture epoch.
     pub fn send_pointer_end(&self, epoch: u32, seq: u32, total_dx: i32, total_dy: i32) {
         let _ = self.event_tx.send(OutgoingEvent::PointerEnd(PointerEnd {
             epoch,
@@ -334,7 +490,6 @@ impl ExperimentClient {
         }));
     }
 
-    /// Send a reliable mouse button press or release.
     pub fn send_mouse_button(&self, button: MouseBtn, down: bool) {
         let _ = self
             .event_tx
@@ -359,7 +514,7 @@ impl ExperimentClient {
         let last_error = self.shared.last_error.lock().ok().and_then(|g| g.clone());
         ClientMetrics {
             connected: self.is_connected(),
-            fp_prefix: self.shared.fp_prefix.clone(),
+            fp_short: self.shared.fp_short.clone(),
             packets_sent: self.shared.packets_sent.load(Ordering::Relaxed),
             ping_count: rtt.count as u64,
             rtt,
@@ -385,7 +540,7 @@ impl ExperimentClient {
     }
 }
 
-impl Drop for ExperimentClient {
+impl Drop for TouchDeckClient {
     fn drop(&mut self) {
         self.shutdown_inner();
     }

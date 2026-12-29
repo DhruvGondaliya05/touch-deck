@@ -1,13 +1,25 @@
-//! Shared QUIC networking, Milestone 1 experiment server/client, and auth.
+//! Shared QUIC mTLS networking, QR pairing, DPAPI identity, trust store, and mDNS.
 
 pub mod auth;
 pub mod client;
+pub mod identity;
+pub mod mdns;
 pub mod net_info;
+pub mod pairing;
 pub mod server;
 pub mod tls;
+pub mod trust_store;
 
-pub use auth::{format_secret_code, generate_secret_code, normalize_secret_code};
-pub use client::{ClientMetrics, ExperimentClient};
+pub use client::{ClientMetrics, PairedPcInfo, TouchDeckClient};
+#[cfg(not(target_os = "android"))]
+pub use identity::load_or_create_pc_identity;
+pub use identity::{
+    DeviceIdentity, compute_sas_code, compute_sha256_fp, deserialize_identity_blob,
+    format_sas_code, format_short_fp, generate_identity, serialize_identity_blob,
+};
+#[cfg(not(target_os = "android"))]
+pub use mdns::{MDNS_SERVICE_TYPE, MdnsAdvertiser};
 pub use net_info::{candidate_bind_ips, preferred_local_ipv4};
-pub use server::{ExperimentServer, ServerMetrics};
-pub use tls::format_fp_prefix;
+pub use pairing::{PAIRING_TTL, PairingSession};
+pub use server::{DEFAULT_PORT, PairingQrInfo, PendingApproval, ServerMetrics, TouchDeckServer};
+pub use trust_store::{PairedDevice, TrustStore};

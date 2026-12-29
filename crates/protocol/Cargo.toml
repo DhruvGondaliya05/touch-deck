@@ -2,7 +2,11 @@
 name = "touch-deck-protocol"
 version = "0.1.0"
 edition = "2024"
-description = "Shared message types, encoding, and protocol versioning for Touch Deck"
+description = "Shared message types, encoding, pointer tracking, QR payload, and latency math for Touch Deck"
 
 [lib]
 path = "src/lib.rs"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

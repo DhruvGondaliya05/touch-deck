@@ -5,6 +5,8 @@
 //! - bytes 2..4: protocol version (little-endian `u16`, currently `1`)
 //! - byte 4: message type tag
 
+use crate::pairing::{MAX_DEVICE_NAME_LEN, PAIR_TOKEN_LEN, sanitize_device_name};
+
 /// Magic bytes prefixing every Touch Deck frame.
 pub const MAGIC: [u8; 2] = *b"TD";
 
@@ -14,7 +16,7 @@ pub const PROTOCOL_VERSION: u16 = 1;
 /// Size of the common frame header in bytes.
 pub const HEADER_LEN: usize = 5;
 
-/// Fixed size of a `PointerMove` datagram in bytes.
+/// Fixed size of a `PointerMove` datagram in bytes (hot path — unchanged).
 pub const POINTER_MOVE_LEN: usize = HEADER_LEN + 4 + 4 + 4 + 4 + 8; // 29
 
 /// Fixed size of a `PointerEnd` reliable message in bytes.
@@ -32,22 +34,24 @@ pub const PING_LEN: usize = HEADER_LEN + 4 + 8; // 17
 /// Fixed size of a `Pong` message in bytes.
 pub const PONG_LEN: usize = HEADER_LEN + 4 + 8 + 8 + 8; // 33
 
-/// Fixed size of a `ClientHello` message in bytes (secret code is 8 ASCII bytes).
-pub const SECRET_CODE_LEN: usize = 8;
-pub const CLIENT_HELLO_LEN: usize = HEADER_LEN + SECRET_CODE_LEN + 8; // 21
-
-/// Fixed size of a `ServerHello` message in bytes (4-byte fingerprint prefix).
-pub const FINGERPRINT_PREFIX_LEN: usize = 4;
-pub const SERVER_HELLO_LEN: usize = HEADER_LEN + 1 + 1 + FINGERPRINT_PREFIX_LEN + 8; // 19
-
 /// Fixed size of a `Bye` message in bytes.
 pub const BYE_LEN: usize = HEADER_LEN; // 5
+
+/// Fixed size of a `ReconnectHello` message in bytes.
+pub const RECONNECT_HELLO_LEN: usize = HEADER_LEN + 8; // 13
+
+/// Fixed size of a `ReconnectReply` message in bytes.
+pub const RECONNECT_REPLY_LEN: usize = HEADER_LEN + 1 + 8; // 14
+
+/// Fixed size of a `PairReply` message in bytes (status + 6-digit SAS + server time).
+pub const SAS_CODE_LEN: usize = 6;
+pub const PAIR_REPLY_LEN: usize = HEADER_LEN + 1 + SAS_CODE_LEN + 8; // 20
 
 /// Hard maximum size for any datagram accepted from the network.
 pub const MAX_DATAGRAM_LEN: usize = 64;
 
 /// Hard maximum size for any single control/event frame accepted from a stream.
-pub const MAX_CONTROL_FRAME_LEN: usize = 128;
+pub const MAX_CONTROL_FRAME_LEN: usize = 255;
 
 /// Message type tags.
 #[repr(u8)]
@@ -59,12 +63,14 @@ pub enum MsgTag {
     Heartbeat = 4,
     Ping = 5,
     Pong = 6,
-    ClientHello = 7,
-    ServerHello = 8,
     Bye = 9,
+    PairRequest = 10,
+    PairReply = 11,
+    ReconnectHello = 12,
+    ReconnectReply = 13,
 }
 
-/// Mouse buttons supported by Milestone 1.
+/// Mouse buttons supported so far.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MouseBtn {
@@ -72,15 +78,28 @@ pub enum MouseBtn {
     Right = 2,
 }
 
-/// Auth response code in `ServerHello`.
+/// Pairing status sent from PC to phone on Stream A.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AuthStatus {
+pub enum PairStatus {
+    PendingApproval = 0,
+    Approved = 1,
+    Denied = 2,
+    InvalidToken = 3,
+    ExpiredToken = 4,
+    RateLimited = 5,
+    Busy = 6,
+    BadVersion = 7,
+}
+
+/// Reconnect status sent from PC to phone on Stream A after mTLS succeeds.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReconnectStatus {
     Accepted = 0,
-    InvalidCode = 1,
-    RateLimited = 2,
-    Busy = 3,
-    BadVersion = 4,
+    Revoked = 1,
+    Busy = 2,
+    BadVersion = 3,
 }
 
 /// Errors returned when validating or decoding a frame.
@@ -138,26 +157,42 @@ pub struct PongMsg {
     pub t3_pc_send_us: u64,
 }
 
-/// Initial authentication frame sent over encrypted Stream A.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ClientHello {
-    pub secret_code: [u8; SECRET_CODE_LEN],
+/// First message sent inside an encrypted mTLS pairing connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairRequest {
+    pub token: [u8; PAIR_TOKEN_LEN],
+    pub phone_name: String,
     pub client_send_us: u64,
 }
 
-/// Server authentication reply over encrypted Stream A.
+/// Reply sent from PC to phone during pairing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ServerHello {
-    pub status: AuthStatus,
-    pub fp_prefix: [u8; FINGERPRINT_PREFIX_LEN],
+pub struct PairReply {
+    pub status: PairStatus,
+    pub sas_code: [u8; SAS_CODE_LEN],
     pub server_time_us: u64,
 }
 
-/// Decoded frame on Stream A (auth, heartbeat, ping/pong).
+/// First message sent on a previously-paired mTLS reconnect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReconnectHello {
+    pub client_send_us: u64,
+}
+
+/// Reply sent from PC to phone on reconnect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReconnectReply {
+    pub status: ReconnectStatus,
+    pub server_time_us: u64,
+}
+
+/// Decoded frame on Stream A (pairing, reconnect, heartbeat, ping/pong).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ControlFrame {
-    ClientHello(ClientHello),
-    ServerHello(ServerHello),
+    PairRequest(PairRequest),
+    PairReply(PairReply),
+    ReconnectHello(ReconnectHello),
+    ReconnectReply(ReconnectReply),
     Heartbeat,
     Ping(PingMsg),
     Pong(PongMsg),
@@ -316,23 +351,49 @@ pub fn encode_pong(msg: PongMsg) -> [u8; PONG_LEN] {
     buf
 }
 
+pub fn encode_pair_request(msg: &PairRequest) -> Result<Vec<u8>, ProtocolError> {
+    let name = sanitize_device_name(&msg.phone_name);
+    let name_bytes = name.as_bytes();
+    if name_bytes.is_empty() || name_bytes.len() > MAX_DEVICE_NAME_LEN {
+        return Err(ProtocolError::InvalidPayload);
+    }
+    let total = HEADER_LEN + PAIR_TOKEN_LEN + 8 + 1 + name_bytes.len();
+    if total > MAX_CONTROL_FRAME_LEN {
+        return Err(ProtocolError::Oversized);
+    }
+    let mut buf = vec![0u8; total];
+    write_header(&mut buf, MsgTag::PairRequest);
+    buf[5..21].copy_from_slice(&msg.token);
+    buf[21..29].copy_from_slice(&msg.client_send_us.to_le_bytes());
+    buf[29] = name_bytes.len() as u8;
+    buf[30..].copy_from_slice(name_bytes);
+    Ok(buf)
+}
+
 #[inline]
-pub fn encode_client_hello(msg: ClientHello) -> [u8; CLIENT_HELLO_LEN] {
-    let mut buf = [0u8; CLIENT_HELLO_LEN];
-    write_header(&mut buf, MsgTag::ClientHello);
-    buf[5..13].copy_from_slice(&msg.secret_code);
-    buf[13..21].copy_from_slice(&msg.client_send_us.to_le_bytes());
+pub fn encode_pair_reply(msg: PairReply) -> [u8; PAIR_REPLY_LEN] {
+    let mut buf = [0u8; PAIR_REPLY_LEN];
+    write_header(&mut buf, MsgTag::PairReply);
+    buf[5] = msg.status as u8;
+    buf[6..12].copy_from_slice(&msg.sas_code);
+    buf[12..20].copy_from_slice(&msg.server_time_us.to_le_bytes());
     buf
 }
 
 #[inline]
-pub fn encode_server_hello(msg: ServerHello) -> [u8; SERVER_HELLO_LEN] {
-    let mut buf = [0u8; SERVER_HELLO_LEN];
-    write_header(&mut buf, MsgTag::ServerHello);
+pub fn encode_reconnect_hello(msg: ReconnectHello) -> [u8; RECONNECT_HELLO_LEN] {
+    let mut buf = [0u8; RECONNECT_HELLO_LEN];
+    write_header(&mut buf, MsgTag::ReconnectHello);
+    buf[5..13].copy_from_slice(&msg.client_send_us.to_le_bytes());
+    buf
+}
+
+#[inline]
+pub fn encode_reconnect_reply(msg: ReconnectReply) -> [u8; RECONNECT_REPLY_LEN] {
+    let mut buf = [0u8; RECONNECT_REPLY_LEN];
+    write_header(&mut buf, MsgTag::ReconnectReply);
     buf[5] = msg.status as u8;
-    buf[6] = 0; // reserved
-    buf[7..11].copy_from_slice(&msg.fp_prefix);
-    buf[11..19].copy_from_slice(&msg.server_time_us.to_le_bytes());
+    buf[6..14].copy_from_slice(&msg.server_time_us.to_le_bytes());
     buf
 }
 
@@ -353,35 +414,73 @@ pub fn parse_raw_version(bytes: &[u8]) -> Result<u16, ProtocolError> {
 pub fn decode_control_frame(bytes: &[u8]) -> Result<ControlFrame, ProtocolError> {
     let tag = parse_header(bytes, MAX_CONTROL_FRAME_LEN)?;
     match tag {
-        t if t == MsgTag::ClientHello as u8 => {
-            if bytes.len() != CLIENT_HELLO_LEN {
-                return Err(ProtocolError::UnexpectedLength);
+        t if t == MsgTag::PairRequest as u8 => {
+            if bytes.len() < 31 {
+                return Err(ProtocolError::Truncated);
             }
-            let mut secret_code = [0u8; SECRET_CODE_LEN];
-            secret_code.copy_from_slice(&bytes[5..13]);
-            Ok(ControlFrame::ClientHello(ClientHello {
-                secret_code,
-                client_send_us: read_u64_le(bytes, 13),
+            let name_len = usize::from(bytes[29]);
+            if name_len == 0 || name_len > MAX_DEVICE_NAME_LEN || bytes.len() != 30 + name_len {
+                return Err(ProtocolError::InvalidPayload);
+            }
+            let raw_name =
+                std::str::from_utf8(&bytes[30..]).map_err(|_| ProtocolError::InvalidPayload)?;
+            let phone_name = sanitize_device_name(raw_name);
+            if phone_name.is_empty() {
+                return Err(ProtocolError::InvalidPayload);
+            }
+            let mut token = [0u8; PAIR_TOKEN_LEN];
+            token.copy_from_slice(&bytes[5..21]);
+            Ok(ControlFrame::PairRequest(PairRequest {
+                token,
+                phone_name,
+                client_send_us: read_u64_le(bytes, 21),
             }))
         }
-        t if t == MsgTag::ServerHello as u8 => {
-            if bytes.len() != SERVER_HELLO_LEN {
+        t if t == MsgTag::PairReply as u8 => {
+            if bytes.len() != PAIR_REPLY_LEN {
                 return Err(ProtocolError::UnexpectedLength);
             }
             let status = match bytes[5] {
-                0 => AuthStatus::Accepted,
-                1 => AuthStatus::InvalidCode,
-                2 => AuthStatus::RateLimited,
-                3 => AuthStatus::Busy,
-                4 => AuthStatus::BadVersion,
+                0 => PairStatus::PendingApproval,
+                1 => PairStatus::Approved,
+                2 => PairStatus::Denied,
+                3 => PairStatus::InvalidToken,
+                4 => PairStatus::ExpiredToken,
+                5 => PairStatus::RateLimited,
+                6 => PairStatus::Busy,
+                7 => PairStatus::BadVersion,
                 _ => return Err(ProtocolError::InvalidPayload),
             };
-            let mut fp_prefix = [0u8; FINGERPRINT_PREFIX_LEN];
-            fp_prefix.copy_from_slice(&bytes[7..11]);
-            Ok(ControlFrame::ServerHello(ServerHello {
+            let mut sas_code = [0u8; SAS_CODE_LEN];
+            sas_code.copy_from_slice(&bytes[6..12]);
+            Ok(ControlFrame::PairReply(PairReply {
                 status,
-                fp_prefix,
-                server_time_us: read_u64_le(bytes, 11),
+                sas_code,
+                server_time_us: read_u64_le(bytes, 12),
+            }))
+        }
+        t if t == MsgTag::ReconnectHello as u8 => {
+            if bytes.len() != RECONNECT_HELLO_LEN {
+                return Err(ProtocolError::UnexpectedLength);
+            }
+            Ok(ControlFrame::ReconnectHello(ReconnectHello {
+                client_send_us: read_u64_le(bytes, 5),
+            }))
+        }
+        t if t == MsgTag::ReconnectReply as u8 => {
+            if bytes.len() != RECONNECT_REPLY_LEN {
+                return Err(ProtocolError::UnexpectedLength);
+            }
+            let status = match bytes[5] {
+                0 => ReconnectStatus::Accepted,
+                1 => ReconnectStatus::Revoked,
+                2 => ReconnectStatus::Busy,
+                3 => ReconnectStatus::BadVersion,
+                _ => return Err(ProtocolError::InvalidPayload),
+            };
+            Ok(ControlFrame::ReconnectReply(ReconnectReply {
+                status,
+                server_time_us: read_u64_le(bytes, 6),
             }))
         }
         t if t == MsgTag::Heartbeat as u8 => {

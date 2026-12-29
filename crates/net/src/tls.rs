@@ -1,54 +1,27 @@
-//! Ephemeral TLS 1.3 helpers for the Milestone 1 latency experiment.
+//! Strict TLS 1.3 mutual-TLS (mTLS) configuration for Touch Deck.
 //!
-//! Certificates live in memory only and are never written to disk or committed.
-//! Full persistent QR certificate pinning and mTLS arrive in Milestone 2.
+//! - Phone ALWAYS pins the PC's exact 32-byte SHA-256 certificate fingerprint.
+//! - PC ALWAYS requires a valid client certificate (mTLS). Unknown phones are
+//!   rejected inside the TLS handshake unless an active QR pairing session is
+//!   open (in which case Stream A must still present the valid one-time token
+//!   before anything is shown to the owner).
 
-use rcgen::generate_simple_self_signed;
-use ring::digest;
+use crate::auth::constant_time_eq;
+use crate::identity::{DeviceIdentity, compute_sha256_fp};
+use crate::trust_store::TrustStore;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
-use rustls::{ClientConfig, DigitallySignedStruct, Error, ServerConfig, SignatureScheme};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
+use rustls::{
+    CertificateError, ClientConfig, DigitallySignedStruct, DistinguishedName, Error, ServerConfig,
+    SignatureScheme,
+};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use touch_deck_protocol::FINGERPRINT_PREFIX_LEN;
+use touch_deck_protocol::CERT_FP_LEN;
 
-/// ALPN identifier separating Touch Deck Milestone 1 traffic from anything else.
-pub const EXPERIMENT_ALPN: &[u8] = b"touch-deck-exp-v1";
-
-/// Generated in-memory certificate and its SHA-256 fingerprint prefix.
-pub struct EphemeralCert {
-    pub cert_der: CertificateDer<'static>,
-    pub key_der: PrivateKeyDer<'static>,
-    pub fp_full: [u8; 32],
-    pub fp_prefix: [u8; FINGERPRINT_PREFIX_LEN],
-}
-
-pub fn format_fp_prefix(prefix: &[u8; FINGERPRINT_PREFIX_LEN]) -> String {
-    format!(
-        "{:02X}{:02X}-{:02X}{:02X}",
-        prefix[0], prefix[1], prefix[2], prefix[3]
-    )
-}
-
-pub fn generate_ephemeral_server_cert() -> Result<EphemeralCert, String> {
-    let subject_alt_names = vec!["touch-deck.local".to_string(), "127.0.0.1".to_string()];
-    let certified = generate_simple_self_signed(subject_alt_names)
-        .map_err(|e| format!("failed to generate ephemeral cert: {e}"))?;
-    let cert_der = certified.cert.der().clone();
-    let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
-        certified.signing_key.serialize_der(),
-    ));
-    let hash = digest::digest(&digest::SHA256, cert_der.as_ref());
-    let mut fp_full = [0u8; 32];
-    fp_full.copy_from_slice(hash.as_ref());
-    let mut fp_prefix = [0u8; FINGERPRINT_PREFIX_LEN];
-    fp_prefix.copy_from_slice(&fp_full[..FINGERPRINT_PREFIX_LEN]);
-    Ok(EphemeralCert {
-        cert_der,
-        key_der,
-        fp_full,
-        fp_prefix,
-    })
-}
+/// ALPN identifier separating Touch Deck v1 traffic from everything else.
+pub const TOUCH_DECK_ALPN: &[u8] = b"touch-deck-v1";
 
 /// `ring` is chosen over `aws-lc-rs` for reliable Windows-to-Android NDK
 /// cross-compilation without requiring NASM or CMake on the host.
@@ -57,38 +30,14 @@ fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-pub fn build_server_config(cert: &EphemeralCert) -> Result<quinn::ServerConfig, String> {
-    let provider = crypto_provider();
-    let mut tls = ServerConfig::builder_with_provider(provider)
-        .with_protocol_versions(&[&rustls::version::TLS13])
-        .map_err(|e| format!("TLS 1.3 config failed: {e}"))?
-        .with_no_client_auth()
-        .with_single_cert(vec![cert.cert_der.clone()], cert.key_der.clone_key())
-        .map_err(|e| format!("server cert setup failed: {e}"))?;
-    tls.alpn_protocols = vec![EXPERIMENT_ALPN.to_vec()];
-
-    let quic_crypto = quinn::crypto::rustls::QuicServerConfig::try_from(tls)
-        .map_err(|e| format!("QUIC server crypto failed: {e}"))?;
-    let mut server_config = quinn::ServerConfig::with_crypto(Arc::new(quic_crypto));
-    server_config.transport_config(Arc::new(low_latency_transport()));
-    Ok(server_config)
-}
-
-/// Captures the peer certificate's fingerprint prefix during the Milestone 1
-/// experiment so both screens can display it for visual verification alongside
-/// the mandatory secret code check.
-///
-/// NOTE: Replaced by strict QR SHA-256 pinning + mTLS client certs in Milestone 2.
-/// Shared slot capturing the server certificate fingerprint prefix during handshake.
-pub type SeenFingerprint = Arc<Mutex<Option<[u8; FINGERPRINT_PREFIX_LEN]>>>;
-
+/// Client-side verifier that strictly pins the PC's exact SHA-256 fingerprint.
 #[derive(Debug)]
-struct ExperimentCertVerifier {
+struct PinnedServerCertVerifier {
+    expected_fp: [u8; CERT_FP_LEN],
     provider: Arc<rustls::crypto::CryptoProvider>,
-    seen_prefix: SeenFingerprint,
 }
 
-impl ServerCertVerifier for ExperimentCertVerifier {
+impl ServerCertVerifier for PinnedServerCertVerifier {
     fn verify_server_cert(
         &self,
         end_entity: &CertificateDer<'_>,
@@ -97,13 +46,12 @@ impl ServerCertVerifier for ExperimentCertVerifier {
         _ocsp: &[u8],
         _now: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
-        let hash = digest::digest(&digest::SHA256, end_entity.as_ref());
-        let mut prefix = [0u8; FINGERPRINT_PREFIX_LEN];
-        prefix.copy_from_slice(&hash.as_ref()[..FINGERPRINT_PREFIX_LEN]);
-        if let Ok(mut guard) = self.seen_prefix.lock() {
-            *guard = Some(prefix);
+        let actual = compute_sha256_fp(end_entity);
+        if constant_time_eq(&actual, &self.expected_fp) {
+            Ok(ServerCertVerified::assertion())
+        } else {
+            Err(Error::InvalidCertificate(CertificateError::BadSignature))
         }
-        Ok(ServerCertVerified::assertion())
     }
 
     fn verify_tls12_signature(
@@ -141,27 +89,140 @@ impl ServerCertVerifier for ExperimentCertVerifier {
     }
 }
 
-pub fn build_client_config() -> Result<(quinn::ClientConfig, SeenFingerprint), String> {
-    let provider = crypto_provider();
-    let seen_prefix = Arc::new(Mutex::new(None));
-    let verifier = Arc::new(ExperimentCertVerifier {
-        provider: Arc::clone(&provider),
-        seen_prefix: Arc::clone(&seen_prefix),
-    });
+/// Server-side mTLS verifier requiring a client certificate on every connection.
+///
+/// If the fingerprint is in the approved trust store, the handshake proceeds.
+/// Otherwise, it is rejected immediately UNLESS a QR pairing session is open
+/// (and Stream A still verifies the one-time token before any approval popup).
+#[derive(Debug)]
+struct TouchDeckClientCertVerifier {
+    provider: Arc<rustls::crypto::CryptoProvider>,
+    trust_store: Arc<Mutex<TrustStore>>,
+    pairing_open: Arc<AtomicBool>,
+}
 
+impl ClientCertVerifier for TouchDeckClientCertVerifier {
+    fn root_hint_subjects(&self) -> &[DistinguishedName] {
+        &[]
+    }
+
+    fn offer_client_auth(&self) -> bool {
+        true
+    }
+
+    fn client_auth_mandatory(&self) -> bool {
+        true
+    }
+
+    fn verify_client_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _now: UnixTime,
+    ) -> Result<ClientCertVerified, Error> {
+        let fp = compute_sha256_fp(end_entity);
+        let approved = self
+            .trust_store
+            .lock()
+            .map(|store| store.contains_fp(&fp))
+            .unwrap_or(false);
+        if approved || self.pairing_open.load(Ordering::SeqCst) {
+            Ok(ClientCertVerified::assertion())
+        } else {
+            Err(Error::InvalidCertificate(CertificateError::UnknownIssuer))
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+pub fn build_server_config(
+    identity: &DeviceIdentity,
+    trust_store: Arc<Mutex<TrustStore>>,
+    pairing_open: Arc<AtomicBool>,
+) -> Result<quinn::ServerConfig, String> {
+    let provider = crypto_provider();
+    let client_verifier = Arc::new(TouchDeckClientCertVerifier {
+        provider: Arc::clone(&provider),
+        trust_store,
+        pairing_open,
+    });
+    let mut tls = ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| format!("TLS 1.3 server config failed: {e}"))?
+        .with_client_cert_verifier(client_verifier)
+        .with_single_cert(
+            vec![identity.cert_der.clone()],
+            identity.key_der.clone_key(),
+        )
+        .map_err(|e| format!("server identity setup failed: {e}"))?;
+    tls.alpn_protocols = vec![TOUCH_DECK_ALPN.to_vec()];
+
+    let quic_crypto = quinn::crypto::rustls::QuicServerConfig::try_from(tls)
+        .map_err(|e| format!("QUIC server crypto failed: {e}"))?;
+    let mut server_config = quinn::ServerConfig::with_crypto(Arc::new(quic_crypto));
+    server_config.transport_config(Arc::new(low_latency_transport()));
+    Ok(server_config)
+}
+
+pub fn build_client_config(
+    identity: &DeviceIdentity,
+    expected_pc_fp: [u8; CERT_FP_LEN],
+) -> Result<quinn::ClientConfig, String> {
+    let provider = crypto_provider();
+    let server_verifier = Arc::new(PinnedServerCertVerifier {
+        expected_fp: expected_pc_fp,
+        provider: Arc::clone(&provider),
+    });
     let mut tls = ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| format!("TLS 1.3 client config failed: {e}"))?
         .dangerous()
-        .with_custom_certificate_verifier(verifier)
-        .with_no_client_auth();
-    tls.alpn_protocols = vec![EXPERIMENT_ALPN.to_vec()];
+        .with_custom_certificate_verifier(server_verifier)
+        .with_client_auth_cert(
+            vec![identity.cert_der.clone()],
+            identity.key_der.clone_key(),
+        )
+        .map_err(|e| format!("client identity setup failed: {e}"))?;
+    tls.alpn_protocols = vec![TOUCH_DECK_ALPN.to_vec()];
 
     let quic_crypto = quinn::crypto::rustls::QuicClientConfig::try_from(tls)
         .map_err(|e| format!("QUIC client crypto failed: {e}"))?;
     let mut client_config = quinn::ClientConfig::new(Arc::new(quic_crypto));
     client_config.transport_config(Arc::new(low_latency_transport()));
-    Ok((client_config, seen_prefix))
+    Ok(client_config)
 }
 
 /// Shared QUIC transport tuning: small datagram buffers to avoid bufferbloat

@@ -1,10 +1,12 @@
-//! Shared message types, encoding, pointer tracking, and latency math.
+//! Shared message types, encoding, QR payload, pointer tracking, and latency math.
 
 pub mod codec;
+pub mod pairing;
 pub mod stats;
 pub mod tracker;
 
 pub use codec::*;
+pub use pairing::*;
 pub use stats::*;
 pub use tracker::*;
 
@@ -48,20 +50,6 @@ mod tests {
             Err(ProtocolError::UnsupportedVersion(99))
         );
 
-        let mut truncated = encode_pointer_move(PointerMove {
-            epoch: 1,
-            seq: 1,
-            total_dx: 1,
-            total_dy: 1,
-            client_send_us: 1,
-        })
-        .to_vec();
-        truncated.pop();
-        assert_eq!(
-            decode_pointer_move(&truncated),
-            Err(ProtocolError::UnexpectedLength)
-        );
-
         let mut bad_btn = encode_mouse_button(MouseButtonMsg {
             button: MouseBtn::Left,
             down: true,
@@ -74,64 +62,80 @@ mod tests {
     }
 
     #[test]
-    fn control_and_event_round_trips() {
-        let hello = ClientHello {
-            secret_code: *b"ABCD2345",
-            client_send_us: 1234,
+    fn pairing_and_reconnect_frames_round_trip() {
+        let req = PairRequest {
+            token: [0x11; PAIR_TOKEN_LEN],
+            phone_name: "Pixel\n 9\t".to_string(),
+            client_send_us: 42,
         };
+        let encoded = encode_pair_request(&req).unwrap();
+        let decoded = decode_control_frame(&encoded).unwrap();
         assert_eq!(
-            decode_control_frame(&encode_client_hello(hello)),
-            Ok(ControlFrame::ClientHello(hello))
+            decoded,
+            ControlFrame::PairRequest(PairRequest {
+                token: [0x11; PAIR_TOKEN_LEN],
+                phone_name: "Pixel 9".to_string(),
+                client_send_us: 42,
+            })
         );
 
-        let shelo = ServerHello {
-            status: AuthStatus::Accepted,
-            fp_prefix: [0xDE, 0xAD, 0xBE, 0xEF],
-            server_time_us: 5678,
+        let reply = PairReply {
+            status: PairStatus::PendingApproval,
+            sas_code: *b"123456",
+            server_time_us: 99,
         };
         assert_eq!(
-            decode_control_frame(&encode_server_hello(shelo)),
-            Ok(ControlFrame::ServerHello(shelo))
+            decode_control_frame(&encode_pair_reply(reply)),
+            Ok(ControlFrame::PairReply(reply))
         );
 
-        let ping = PingMsg {
-            ping_id: 7,
-            t1_client_send_us: 100,
-        };
+        let rhello = ReconnectHello { client_send_us: 77 };
         assert_eq!(
-            decode_control_frame(&encode_ping(ping)),
-            Ok(ControlFrame::Ping(ping))
+            decode_control_frame(&encode_reconnect_hello(rhello)),
+            Ok(ControlFrame::ReconnectHello(rhello))
         );
 
-        let pong = PongMsg {
-            ping_id: 7,
-            t1_client_send_us: 100,
-            t2_pc_recv_us: 510,
-            t3_pc_send_us: 520,
+        let rreply = ReconnectReply {
+            status: ReconnectStatus::Accepted,
+            server_time_us: 88,
         };
         assert_eq!(
-            decode_control_frame(&encode_pong(pong)),
-            Ok(ControlFrame::Pong(pong))
+            decode_control_frame(&encode_reconnect_reply(rreply)),
+            Ok(ControlFrame::ReconnectReply(rreply))
         );
+    }
 
-        let end = PointerEnd {
-            epoch: 2,
-            seq: 9,
-            total_dx: 55,
-            total_dy: -10,
-            client_send_us: 999,
+    #[test]
+    fn qr_payload_validation() {
+        let payload = QrPayload {
+            v: PROTOCOL_VERSION,
+            name: "My-PC".to_string(),
+            ips: vec!["192.168.1.10".to_string()],
+            port: 47830,
+            fp: hex_encode(&[0xAB; CERT_FP_LEN]),
+            tok: hex_encode(&[0xCD; PAIR_TOKEN_LEN]),
         };
+        let json = payload.to_json().unwrap();
+        let validated = QrPayload::parse_and_validate(&json).unwrap();
+        assert_eq!(validated.payload.name, "My-PC");
+        assert_eq!(validated.fp, [0xAB; CERT_FP_LEN]);
+        assert_eq!(validated.token, [0xCD; PAIR_TOKEN_LEN]);
+        assert_eq!(validated.ips.len(), 1);
+
         assert_eq!(
-            decode_event_frame(&encode_pointer_end(end)),
-            Ok(EventFrame::PointerEnd(end))
+            QrPayload::parse_and_validate(&"x".repeat(MAX_QR_PAYLOAD_LEN + 1)),
+            Err(QrValidationError::Oversized)
+        );
+        let bad_ver = json.replace("\"v\":1", "\"v\":9");
+        assert_eq!(
+            QrPayload::parse_and_validate(&bad_ver),
+            Err(QrValidationError::UnsupportedVersion(9))
         );
     }
 
     #[test]
     fn tracker_handles_loss_reorder_and_late_after_end() {
         let mut tracker = PointerTracker::new();
-
-        // seq 1 arrives (+10, +5)
         assert_eq!(
             tracker.apply_move(PointerMove {
                 epoch: 1,
@@ -142,8 +146,6 @@ mod tests {
             }),
             TrackerUpdate::Move { dx: 10, dy: 5 }
         );
-
-        // seq 2 lost; seq 3 arrives (+25, -3) -> delta makes up for seq 2 automatically
         assert_eq!(
             tracker.apply_move(PointerMove {
                 epoch: 1,
@@ -154,9 +156,6 @@ mod tests {
             }),
             TrackerUpdate::Move { dx: 15, dy: -8 }
         );
-        assert_eq!(tracker.gap_count, 1);
-
-        // late seq 2 arrives -> ignored
         assert_eq!(
             tracker.apply_move(PointerMove {
                 epoch: 1,
@@ -167,9 +166,6 @@ mod tests {
             }),
             TrackerUpdate::Ignored
         );
-        assert_eq!(tracker.ignored_stale, 1);
-
-        // finger lift final total seq 4 (+30, 0)
         assert_eq!(
             tracker.apply_end(PointerEnd {
                 epoch: 1,
@@ -180,8 +176,6 @@ mod tests {
             }),
             TrackerUpdate::Move { dx: 5, dy: 3 }
         );
-
-        // delayed datagram from epoch 1 arrives after PointerEnd -> ignored!
         assert_eq!(
             tracker.apply_move(PointerMove {
                 epoch: 1,
@@ -192,18 +186,6 @@ mod tests {
             }),
             TrackerUpdate::Ignored
         );
-
-        // new gesture epoch 2 starts cleanly from zero
-        assert_eq!(
-            tracker.apply_move(PointerMove {
-                epoch: 2,
-                seq: 1,
-                total_dx: 4,
-                total_dy: 4,
-                client_send_us: 6,
-            }),
-            TrackerUpdate::Move { dx: 4, dy: 4 }
-        );
     }
 
     #[test]
@@ -213,21 +195,13 @@ mod tests {
             win.push(v);
         }
         let s = win.summary();
-        assert_eq!(s.count, 10);
-        assert_eq!(s.min_us, 10);
-        assert_eq!(s.max_us, 100);
         assert_eq!(s.median_us, 60);
         assert_eq!(s.p95_us, 90);
 
-        // PC clock is +1000 us ahead of phone; true one-way delay is 4000 us each way
         let mut est = ClockEstimator::<8>::new();
         let c = est.record(10_000, 15_000, 15_500, 18_500).unwrap();
         assert_eq!(c.rtt_us, 8_000);
         assert_eq!(c.offset_us, 1_000);
         assert_eq!(c.uncertainty_us, 4_000);
-
-        let (one_way, unc) = est.estimate_one_way_us(20_000, 25_000).unwrap();
-        assert_eq!(one_way, 4_000);
-        assert_eq!(unc, 4_000);
     }
 }

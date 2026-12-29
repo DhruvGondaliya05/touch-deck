@@ -2,7 +2,7 @@
 name = "touch-deck-net"
 version = "0.1.0"
 edition = "2024"
-description = "Shared QUIC networking, ephemeral experiment auth, and latency measurement for Touch Deck"
+description = "Shared QUIC mTLS networking, QR pairing, DPAPI identity, trust store, and mDNS for Touch Deck"
 
 [lib]
 path = "src/lib.rs"
@@ -14,4 +14,13 @@ quinn = { workspace = true }
 rustls = { workspace = true }
 ring = { workspace = true }
 rcgen = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 tokio = { workspace = true }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+mdns-sd = { workspace = true }
+qrcode = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true }

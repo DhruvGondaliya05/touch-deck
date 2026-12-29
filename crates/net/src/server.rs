@@ -1,29 +1,55 @@
-//! Milestone 1 ephemeral QUIC experiment server.
+//! Touch Deck QUIC mTLS server (Milestone 2).
 //!
-//! Binds strictly to one chosen local IPv4 address, requires a fresh random
-//! secret code before accepting any input, allows one active client at a time,
-//! rate-limits failed auth attempts, and guarantees `release_all()` on pause,
-//! heartbeat timeout (1.5 s), disconnect, or server stop.
+//! Enforces strict TLS 1.3 client authentication on every connection:
+//! - Unknown devices are rejected inside the TLS handshake unless the owner
+//!   explicitly opened a 2-minute single-use QR pairing session.
+//! - Pairing tokens are verified and burned *before* showing any approval popup.
+//! - Paired devices reconnect with zero QR or token using their saved cert.
+//! - Removing a device disconnects it immediately and calls `release_all()`.
 
-use crate::auth::{RateLimiter, format_secret_code, generate_secret_code, verify_secret_code};
-use crate::tls::{build_server_config, format_fp_prefix, generate_ephemeral_server_cert};
+use crate::auth::RateLimiter;
+use crate::identity::{
+    DeviceIdentity, compute_sas_code, compute_sha256_fp, format_sas_code, format_short_fp,
+};
+use crate::pairing::{PAIRING_TTL, PairingSession, TokenError};
+use crate::tls::build_server_config;
+use crate::trust_store::{PairedDevice, TrustStore};
 use quinn::{Connection, Endpoint, RecvStream, SendStream};
+use rustls::pki_types::CertificateDer;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, oneshot};
 use touch_deck_input::{InputBackend, InputMouseButton};
 use touch_deck_protocol::{
-    AuthStatus, ControlFrame, EventFrame, FINGERPRINT_PREFIX_LEN, HEADER_LEN,
-    MAX_CONTROL_FRAME_LEN, MAX_DATAGRAM_LEN, MouseBtn, PROTOCOL_VERSION, PointerTracker, PongMsg,
-    RollingWindow, SECRET_CODE_LEN, ServerHello, SummaryStats, TrackerUpdate, decode_control_frame,
-    decode_event_frame, decode_pointer_move, encode_pong, encode_server_hello, parse_raw_version,
+    CERT_FP_LEN, ControlFrame, EventFrame, HEADER_LEN, MAX_CONTROL_FRAME_LEN, MAX_DATAGRAM_LEN,
+    MouseBtn, PROTOCOL_VERSION, PairReply, PairStatus, PointerTracker, PongMsg, QrPayload,
+    ReconnectReply, ReconnectStatus, RollingWindow, SummaryStats, TrackerUpdate,
+    decode_control_frame, decode_event_frame, decode_pointer_move, encode_pair_reply, encode_pong,
+    encode_reconnect_reply, hex_encode, parse_raw_version,
 };
 
+pub const DEFAULT_PORT: u16 = 47830;
 pub const HEARTBEAT_TIMEOUT: Duration = Duration::from_millis(1500);
 const WATCHDOG_INTERVAL: Duration = Duration::from_millis(200);
 const AUTH_READ_TIMEOUT: Duration = Duration::from_secs(5);
+const APPROVAL_TIMEOUT: Duration = Duration::from_secs(90);
+
+#[derive(Debug, Clone)]
+pub struct PendingApproval {
+    pub phone_name: String,
+    pub phone_fp_short: String,
+    pub sas_code: String,
+    pub peer_addr: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct PairingQrInfo {
+    pub qr_svg: String,
+    pub qr_json: String,
+    pub expires_in_secs: u64,
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct ServerMetrics {
@@ -31,9 +57,14 @@ pub struct ServerMetrics {
     pub paused: bool,
     pub connected: bool,
     pub bind_addr: String,
-    pub secret_code: String,
-    pub fp_prefix: String,
+    pub pc_name: String,
+    pub pc_fp_short: String,
+    pub client_name: Option<String>,
     pub client_addr: Option<String>,
+    pub client_fp_short: Option<String>,
+    pub pairing_active: bool,
+    pub pairing_remaining_secs: u64,
+    pub pending_approval: Option<PendingApproval>,
     pub packets_received: u64,
     pub gap_count: u64,
     pub ignored_stale: u64,
@@ -44,15 +75,24 @@ pub struct ServerMetrics {
     pub recv_to_input: SummaryStats,
 }
 
+struct ApprovalSlot {
+    info: PendingApproval,
+    tx: oneshot::Sender<bool>,
+}
+
 struct SharedState<B: InputBackend + Send + 'static> {
-    secret_code: [u8; SECRET_CODE_LEN],
-    fp_prefix: [u8; FINGERPRINT_PREFIX_LEN],
+    pc_fp: [u8; CERT_FP_LEN],
     epoch_start: Instant,
     paused: AtomicBool,
     client_active: AtomicBool,
+    pairing_open: Arc<AtomicBool>,
     shutdown: AtomicBool,
     disconnect_notify: Notify,
     stop_notify: Notify,
+    trust_store: Arc<Mutex<TrustStore>>,
+    pairing_session: Mutex<Option<PairingSession>>,
+    pending_approval: Mutex<Option<ApprovalSlot>>,
+    active_client_fp: Mutex<Option<String>>,
     rate_limiter: Mutex<RateLimiter>,
     backend: Mutex<B>,
     tracker: Mutex<PointerTracker>,
@@ -73,24 +113,36 @@ impl<B: InputBackend + Send + 'static> SharedState<B> {
             tel.release_all_calls += 1;
         }
     }
+
+    fn close_pairing_flag(&self) {
+        self.pairing_open.store(false, Ordering::SeqCst);
+    }
 }
 
-/// Handle to a running Milestone 1 experiment server.
-pub struct ExperimentServer<B: InputBackend + Send + 'static> {
+/// Handle to a running Touch Deck mTLS server.
+pub struct TouchDeckServer<B: InputBackend + Send + 'static> {
     addr: SocketAddr,
-    secret_code: [u8; SECRET_CODE_LEN],
-    fp_prefix: [u8; FINGERPRINT_PREFIX_LEN],
+    pc_name: String,
+    pc_fp_hex: String,
     shared: Arc<SharedState<B>>,
     endpoint: Endpoint,
     accept_task: Option<tokio::task::JoinHandle<()>>,
 }
 
-impl<B: InputBackend + Send + 'static> ExperimentServer<B> {
-    /// Start listening on `bind_ip:port` (pass `port = 0` for an ephemeral port).
-    pub fn start(bind_ip: Ipv4Addr, port: u16, backend: B) -> Result<Self, String> {
-        let cert = generate_ephemeral_server_cert()?;
-        let secret_code = generate_secret_code()?;
-        let server_config = build_server_config(&cert)?;
+impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
+    /// Start listening on `bind_ip:port` using the given persistent identity and trust store.
+    pub fn start(
+        bind_ip: Ipv4Addr,
+        port: u16,
+        pc_name: String,
+        identity: DeviceIdentity,
+        trust_store: TrustStore,
+        backend: B,
+    ) -> Result<Self, String> {
+        let trust_arc = Arc::new(Mutex::new(trust_store));
+        let pairing_open = Arc::new(AtomicBool::new(false));
+        let server_config =
+            build_server_config(&identity, Arc::clone(&trust_arc), Arc::clone(&pairing_open))?;
 
         let bind_addr = SocketAddr::new(IpAddr::V4(bind_ip), port);
         let endpoint = Endpoint::server(server_config, bind_addr)
@@ -99,25 +151,28 @@ impl<B: InputBackend + Send + 'static> ExperimentServer<B> {
             .local_addr()
             .map_err(|e| format!("failed to read local address: {e}"))?;
 
+        let pc_fp_short = format_short_fp(&identity.fp_hex);
         let metrics = ServerMetrics {
             running: true,
-            paused: false,
-            connected: false,
             bind_addr: local_addr.to_string(),
-            secret_code: format_secret_code(&secret_code),
-            fp_prefix: format_fp_prefix(&cert.fp_prefix),
+            pc_name: pc_name.clone(),
+            pc_fp_short,
             ..ServerMetrics::default()
         };
 
         let shared = Arc::new(SharedState {
-            secret_code,
-            fp_prefix: cert.fp_prefix,
+            pc_fp: identity.fp_full,
             epoch_start: Instant::now(),
             paused: AtomicBool::new(false),
             client_active: AtomicBool::new(false),
+            pairing_open,
             shutdown: AtomicBool::new(false),
             disconnect_notify: Notify::new(),
             stop_notify: Notify::new(),
+            trust_store: trust_arc,
+            pairing_session: Mutex::new(None),
+            pending_approval: Mutex::new(None),
+            active_client_fp: Mutex::new(None),
             rate_limiter: Mutex::new(RateLimiter::new(
                 5,
                 Duration::from_secs(60),
@@ -133,8 +188,8 @@ impl<B: InputBackend + Send + 'static> ExperimentServer<B> {
 
         Ok(Self {
             addr: local_addr,
-            secret_code,
-            fp_prefix: cert.fp_prefix,
+            pc_name,
+            pc_fp_hex: identity.fp_hex,
             shared,
             endpoint,
             accept_task: Some(accept_task),
@@ -145,16 +200,128 @@ impl<B: InputBackend + Send + 'static> ExperimentServer<B> {
         self.addr
     }
 
-    pub fn secret_code_raw(&self) -> [u8; SECRET_CODE_LEN] {
-        self.secret_code
+    pub fn pc_name(&self) -> &str {
+        &self.pc_name
     }
 
-    pub fn secret_code_display(&self) -> String {
-        format_secret_code(&self.secret_code)
+    pub fn pc_fp_hex(&self) -> &str {
+        &self.pc_fp_hex
     }
 
-    pub fn fingerprint_prefix_display(&self) -> String {
-        format_fp_prefix(&self.fp_prefix)
+    /// Open a 2-minute single-use QR pairing session and return the QR payload.
+    pub fn start_pairing(&self) -> Result<PairingQrInfo, String> {
+        self.start_pairing_with_ttl(PAIRING_TTL)
+    }
+
+    /// Open a single-use pairing session with a custom TTL (used by tests).
+    pub fn start_pairing_with_ttl(&self, ttl: Duration) -> Result<PairingQrInfo, String> {
+        let session = PairingSession::start(Instant::now(), ttl)?;
+        let tok_hex = session.token_hex();
+        let expires_in = session.remaining_secs(Instant::now());
+        let ips = vec![self.addr.ip().to_string()];
+
+        let payload = QrPayload {
+            v: PROTOCOL_VERSION,
+            name: self.pc_name.clone(),
+            ips,
+            port: self.addr.port(),
+            fp: self.pc_fp_hex.clone(),
+            tok: tok_hex,
+        };
+        let qr_json = payload.to_json()?;
+        #[cfg(not(target_os = "android"))]
+        let qr_svg = crate::pairing::build_qr_svg(&payload)?;
+        #[cfg(target_os = "android")]
+        let qr_svg = String::new();
+
+        if let Ok(mut pending) = self.shared.pending_approval.lock()
+            && let Some(old) = pending.take()
+        {
+            let _ = old.tx.send(false);
+        }
+        if let Ok(mut slot) = self.shared.pairing_session.lock() {
+            *slot = Some(session);
+        }
+        self.shared.pairing_open.store(true, Ordering::SeqCst);
+
+        Ok(PairingQrInfo {
+            qr_svg,
+            qr_json,
+            expires_in_secs: expires_in,
+        })
+    }
+
+    pub fn cancel_pairing(&self) {
+        self.shared.close_pairing_flag();
+        if let Ok(mut slot) = self.shared.pairing_session.lock() {
+            *slot = None;
+        }
+        if let Ok(mut pending) = self.shared.pending_approval.lock()
+            && let Some(old) = pending.take()
+        {
+            let _ = old.tx.send(false);
+        }
+    }
+
+    pub fn respond_approval(&self, allow: bool) -> bool {
+        if let Ok(mut pending) = self.shared.pending_approval.lock()
+            && let Some(slot) = pending.take()
+        {
+            let _ = slot.tx.send(allow);
+            return true;
+        }
+        false
+    }
+
+    pub fn list_devices(&self) -> Vec<PairedDevice> {
+        self.shared
+            .trust_store
+            .lock()
+            .map(|s| s.list())
+            .unwrap_or_default()
+    }
+
+    pub fn rename_device(&self, id: &str, new_name: &str) -> Result<bool, String> {
+        let mut store = self
+            .shared
+            .trust_store
+            .lock()
+            .map_err(|_| "trust store lock poisoned".to_string())?;
+        let ok = store.rename(id, new_name)?;
+        if ok
+            && let Ok(active_fp) = self.shared.active_client_fp.lock()
+            && let Some(ref fp) = *active_fp
+            && let Some(updated_name) = store.device_name_for_fp(fp)
+            && let Ok(mut tel) = self.shared.telemetry.lock()
+        {
+            tel.client_name = Some(updated_name);
+        }
+        Ok(ok)
+    }
+
+    /// Remove a paired device and disconnect it immediately if currently active.
+    pub fn revoke_device(&self, id: &str) -> Result<bool, String> {
+        let removed_fp = self
+            .shared
+            .trust_store
+            .lock()
+            .map_err(|_| "trust store lock poisoned".to_string())?
+            .remove(id)?;
+        if let Some(fp) = removed_fp {
+            let is_active = self
+                .shared
+                .active_client_fp
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+                .map(|cur| cur.eq_ignore_ascii_case(&fp))
+                .unwrap_or(false);
+            if is_active {
+                self.disconnect_client();
+            }
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     pub fn set_paused(&self, paused: bool) {
@@ -171,13 +338,11 @@ impl<B: InputBackend + Send + 'static> ExperimentServer<B> {
         self.shared.paused.load(Ordering::SeqCst)
     }
 
-    /// Force-disconnect the active phone immediately (keeps server listening).
     pub fn disconnect_client(&self) {
         self.shared.release_all_now();
         self.shared.disconnect_notify.notify_waiters();
     }
 
-    /// Read a snapshot of current server telemetry without touching the hot path.
     pub fn metrics(&self) -> ServerMetrics {
         let mut snap = self
             .shared
@@ -192,17 +357,37 @@ impl<B: InputBackend + Send + 'static> ExperimentServer<B> {
         if let Ok(stats) = self.shared.input_stats.lock() {
             snap.recv_to_input = stats.summary();
         }
+        let now = Instant::now();
+        let (pairing_active, rem) = self
+            .shared
+            .pairing_session
+            .lock()
+            .ok()
+            .and_then(|g| {
+                g.as_ref()
+                    .map(|s| (s.is_active(now), s.remaining_secs(now)))
+            })
+            .unwrap_or((false, 0));
+        if !pairing_active && self.shared.pairing_open.load(Ordering::Relaxed) {
+            self.shared.close_pairing_flag();
+        }
+        snap.pairing_active = pairing_active;
+        snap.pairing_remaining_secs = rem;
+        snap.pending_approval = self
+            .shared
+            .pending_approval
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|s| s.info.clone()));
         snap.paused = self.is_paused();
         snap
     }
 
-    /// Inspect backend state in unit/loopback tests using `FakeInputBackend`.
     pub fn with_backend<R>(&self, f: impl FnOnce(&B) -> R) -> R {
         let guard = self.shared.backend.lock().expect("backend lock poisoned");
         f(&guard)
     }
 
-    /// Stop listening immediately and release every held input.
     pub async fn stop(mut self) {
         self.shutdown_inner();
         if let Some(task) = self.accept_task.take() {
@@ -212,6 +397,12 @@ impl<B: InputBackend + Send + 'static> ExperimentServer<B> {
 
     fn shutdown_inner(&self) {
         if !self.shared.shutdown.swap(true, Ordering::SeqCst) {
+            self.shared.close_pairing_flag();
+            if let Ok(mut pending) = self.shared.pending_approval.lock()
+                && let Some(old) = pending.take()
+            {
+                let _ = old.tx.send(false);
+            }
             self.shared.release_all_now();
             self.shared.disconnect_notify.notify_waiters();
             self.shared.stop_notify.notify_waiters();
@@ -220,12 +411,14 @@ impl<B: InputBackend + Send + 'static> ExperimentServer<B> {
                 tel.running = false;
                 tel.connected = false;
                 tel.client_addr = None;
+                tel.client_name = None;
+                tel.client_fp_short = None;
             }
         }
     }
 }
 
-impl<B: InputBackend + Send + 'static> Drop for ExperimentServer<B> {
+impl<B: InputBackend + Send + 'static> Drop for TouchDeckServer<B> {
     fn drop(&mut self) {
         self.shutdown_inner();
     }
@@ -249,6 +442,15 @@ async fn accept_loop<B: InputBackend + Send + 'static>(
             }
         }
     }
+}
+
+fn peer_cert_fp(conn: &Connection) -> Option<[u8; CERT_FP_LEN]> {
+    let certs = conn
+        .peer_identity()?
+        .downcast::<Vec<CertificateDer<'static>>>()
+        .ok()?;
+    let leaf = certs.first()?;
+    Some(compute_sha256_fp(leaf))
 }
 
 async fn read_framed(
@@ -278,23 +480,42 @@ async fn write_framed(stream: &mut SendStream, payload: &[u8]) -> Result<(), ()>
         .map_err(|_| ())
 }
 
-async fn send_auth_reply(
+async fn send_pair_and_close(
     send: &mut SendStream,
-    shared_fp: [u8; FINGERPRINT_PREFIX_LEN],
+    conn: &Connection,
+    status: PairStatus,
+    sas_code: [u8; 6],
     now_us: u64,
-    status: AuthStatus,
+    reason: &[u8],
 ) {
-    let reply = encode_server_hello(ServerHello {
+    let reply = encode_pair_reply(PairReply {
         status,
-        fp_prefix: shared_fp,
+        sas_code,
         server_time_us: now_us,
     });
     let _ = write_framed(send, &reply).await;
     let _ = send.finish();
-    // Wait briefly so the QUIC packet containing the rejection status is sent
-    // before `conn.close()` tears down the connection.
     let _ = tokio::time::timeout(Duration::from_millis(200), send.stopped()).await;
     tokio::time::sleep(Duration::from_millis(30)).await;
+    conn.close(1u32.into(), reason);
+}
+
+async fn send_reconnect_and_close(
+    send: &mut SendStream,
+    conn: &Connection,
+    status: ReconnectStatus,
+    now_us: u64,
+    reason: &[u8],
+) {
+    let reply = encode_reconnect_reply(ReconnectReply {
+        status,
+        server_time_us: now_us,
+    });
+    let _ = write_framed(send, &reply).await;
+    let _ = send.finish();
+    let _ = tokio::time::timeout(Duration::from_millis(200), send.stopped()).await;
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    conn.close(1u32.into(), reason);
 }
 
 async fn handle_connection<B: InputBackend + Send + 'static>(
@@ -304,14 +525,18 @@ async fn handle_connection<B: InputBackend + Send + 'static>(
     let peer_addr = conn.remote_address();
     let peer_ip = peer_addr.ip();
 
-    // Check rate limiter immediately before even waiting for auth payload.
+    let Some(phone_fp) = peer_cert_fp(&conn) else {
+        conn.close(1u32.into(), b"missing client cert");
+        return;
+    };
+    let phone_fp_hex = hex_encode(&phone_fp);
+
     let blocked = shared
         .rate_limiter
         .lock()
         .map(|mut rl| rl.is_blocked(peer_ip, Instant::now()))
         .unwrap_or(false);
 
-    // Wait for Stream A (control & auth).
     let (mut ctrl_send, mut ctrl_recv) =
         match tokio::time::timeout(AUTH_READ_TIMEOUT, conn.accept_bi()).await {
             Ok(Ok(streams)) => streams,
@@ -325,14 +550,15 @@ async fn handle_connection<B: InputBackend + Send + 'static>(
         if let Ok(mut tel) = shared.telemetry.lock() {
             tel.rate_limited_count += 1;
         }
-        send_auth_reply(
+        send_pair_and_close(
             &mut ctrl_send,
-            shared.fp_prefix,
+            &conn,
+            PairStatus::RateLimited,
+            *b"000000",
             shared.now_us(),
-            AuthStatus::RateLimited,
+            b"rate limited",
         )
         .await;
-        conn.close(2u32.into(), b"rate limited");
         return;
     }
 
@@ -356,14 +582,14 @@ async fn handle_connection<B: InputBackend + Send + 'static>(
     match parse_raw_version(&frame_buf[..frame_len]) {
         Ok(v) if v == PROTOCOL_VERSION => {}
         Ok(_) => {
-            send_auth_reply(
+            send_reconnect_and_close(
                 &mut ctrl_send,
-                shared.fp_prefix,
+                &conn,
+                ReconnectStatus::BadVersion,
                 shared.now_us(),
-                AuthStatus::BadVersion,
+                b"bad version",
             )
             .await;
-            conn.close(3u32.into(), b"bad version");
             return;
         }
         Err(_) => {
@@ -375,81 +601,277 @@ async fn handle_connection<B: InputBackend + Send + 'static>(
         }
     }
 
-    let hello = match decode_control_frame(&frame_buf[..frame_len]) {
-        Ok(ControlFrame::ClientHello(h)) => h,
+    let client_name = match decode_control_frame(&frame_buf[..frame_len]) {
+        Ok(ControlFrame::PairRequest(req)) => {
+            let now = Instant::now();
+            let token_result = shared
+                .pairing_session
+                .lock()
+                .map(|mut slot| match slot.as_mut() {
+                    Some(sess) => sess.consume(&req.token, now),
+                    None => Err(TokenError::ExpiredOrClosed),
+                })
+                .unwrap_or(Err(TokenError::ExpiredOrClosed));
+
+            match token_result {
+                Err(TokenError::ExpiredOrClosed) => {
+                    shared.close_pairing_flag();
+                    if let Ok(mut tel) = shared.telemetry.lock() {
+                        tel.auth_failures += 1;
+                    }
+                    send_pair_and_close(
+                        &mut ctrl_send,
+                        &conn,
+                        PairStatus::ExpiredToken,
+                        *b"000000",
+                        shared.now_us(),
+                        b"expired token",
+                    )
+                    .await;
+                    return;
+                }
+                Err(TokenError::AlreadyUsedOrInvalid) => {
+                    let locked = shared
+                        .rate_limiter
+                        .lock()
+                        .map(|mut rl| rl.record_failure(peer_ip, now))
+                        .unwrap_or(false);
+                    if let Ok(mut tel) = shared.telemetry.lock() {
+                        tel.auth_failures += 1;
+                        if locked {
+                            tel.rate_limited_count += 1;
+                        }
+                    }
+                    let status = if locked {
+                        PairStatus::RateLimited
+                    } else {
+                        PairStatus::InvalidToken
+                    };
+                    send_pair_and_close(
+                        &mut ctrl_send,
+                        &conn,
+                        status,
+                        *b"000000",
+                        shared.now_us(),
+                        b"invalid token",
+                    )
+                    .await;
+                    return;
+                }
+                Ok(()) => {}
+            }
+
+            // Single-use token verified — close pairing window immediately so
+            // no other unknown device can connect during the approval prompt.
+            shared.close_pairing_flag();
+
+            // Check single pending popup slot.
+            let sas_raw = compute_sas_code(&shared.pc_fp, &phone_fp);
+            let sas_pretty = format_sas_code(&sas_raw);
+            let (tx, rx) = oneshot::channel::<bool>();
+            let inserted = shared
+                .pending_approval
+                .lock()
+                .map(|mut g| {
+                    if g.is_some() {
+                        return false;
+                    }
+                    *g = Some(ApprovalSlot {
+                        info: PendingApproval {
+                            phone_name: req.phone_name.clone(),
+                            phone_fp_short: format_short_fp(&phone_fp_hex),
+                            sas_code: sas_pretty.clone(),
+                            peer_addr: peer_addr.to_string(),
+                        },
+                        tx,
+                    });
+                    true
+                })
+                .unwrap_or(false);
+
+            if !inserted {
+                send_pair_and_close(
+                    &mut ctrl_send,
+                    &conn,
+                    PairStatus::Busy,
+                    *b"000000",
+                    shared.now_us(),
+                    b"approval busy",
+                )
+                .await;
+                return;
+            }
+
+            let pending_reply = encode_pair_reply(PairReply {
+                status: PairStatus::PendingApproval,
+                sas_code: sas_raw,
+                server_time_us: shared.now_us(),
+            });
+            if write_framed(&mut ctrl_send, &pending_reply).await.is_err() {
+                if let Ok(mut g) = shared.pending_approval.lock() {
+                    *g = None;
+                }
+                return;
+            }
+
+            let approved = tokio::select! {
+                res = tokio::time::timeout(APPROVAL_TIMEOUT, rx) => matches!(res, Ok(Ok(true))),
+                _ = shared.stop_notify.notified() => false,
+            };
+            if let Ok(mut g) = shared.pending_approval.lock() {
+                *g = None;
+            }
+
+            if !approved {
+                send_pair_and_close(
+                    &mut ctrl_send,
+                    &conn,
+                    PairStatus::Denied,
+                    sas_raw,
+                    shared.now_us(),
+                    b"denied",
+                )
+                .await;
+                return;
+            }
+
+            let saved_name = shared
+                .trust_store
+                .lock()
+                .ok()
+                .and_then(|mut s| s.add_or_update(&req.phone_name, &phone_fp_hex).ok())
+                .map(|d| d.name)
+                .unwrap_or(req.phone_name);
+
+            if let Ok(mut rl) = shared.rate_limiter.lock() {
+                rl.record_success(peer_ip);
+            }
+
+            let ok_reply = encode_pair_reply(PairReply {
+                status: PairStatus::Approved,
+                sas_code: sas_raw,
+                server_time_us: shared.now_us(),
+            });
+            if write_framed(&mut ctrl_send, &ok_reply).await.is_err() {
+                return;
+            }
+            saved_name
+        }
+        Ok(ControlFrame::ReconnectHello(_)) => {
+            let approved_name = shared.trust_store.lock().ok().and_then(|mut s| {
+                if s.contains_fp(&phone_fp) {
+                    s.touch_last_seen(&phone_fp_hex);
+                    s.device_name_for_fp(&phone_fp_hex)
+                } else {
+                    None
+                }
+            });
+            let Some(name) = approved_name else {
+                send_reconnect_and_close(
+                    &mut ctrl_send,
+                    &conn,
+                    ReconnectStatus::Revoked,
+                    shared.now_us(),
+                    b"revoked",
+                )
+                .await;
+                return;
+            };
+
+            if shared
+                .client_active
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+            {
+                send_reconnect_and_close(
+                    &mut ctrl_send,
+                    &conn,
+                    ReconnectStatus::Busy,
+                    shared.now_us(),
+                    b"busy",
+                )
+                .await;
+                return;
+            }
+
+            let ok_reply = encode_reconnect_reply(ReconnectReply {
+                status: ReconnectStatus::Accepted,
+                server_time_us: shared.now_us(),
+            });
+            if write_framed(&mut ctrl_send, &ok_reply).await.is_err() {
+                cleanup_client(&shared);
+                return;
+            }
+            // Active slot already acquired above; enter session directly below.
+            run_active_session(
+                conn,
+                ctrl_send,
+                ctrl_recv,
+                shared,
+                name,
+                phone_fp_hex,
+                peer_addr,
+            )
+            .await;
+            return;
+        }
         _ => {
             if let Ok(mut tel) = shared.telemetry.lock() {
                 tel.malformed_dropped += 1;
             }
-            conn.close(1u32.into(), b"expected hello");
+            conn.close(1u32.into(), b"unexpected frame");
             return;
         }
     };
 
-    if !verify_secret_code(&shared.secret_code, &hello.secret_code) {
-        let locked = shared
-            .rate_limiter
-            .lock()
-            .map(|mut rl| rl.record_failure(peer_ip, Instant::now()))
-            .unwrap_or(false);
-        if let Ok(mut tel) = shared.telemetry.lock() {
-            tel.auth_failures += 1;
-            if locked {
-                tel.rate_limited_count += 1;
-            }
-        }
-        let status = if locked {
-            AuthStatus::RateLimited
-        } else {
-            AuthStatus::InvalidCode
-        };
-        send_auth_reply(&mut ctrl_send, shared.fp_prefix, shared.now_us(), status).await;
-        conn.close(4u32.into(), b"invalid code");
-        return;
-    }
-
-    // Enforce single active client slot.
+    // For a newly paired phone, acquire the active control slot now.
     if shared
         .client_active
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
     {
-        send_auth_reply(
-            &mut ctrl_send,
-            shared.fp_prefix,
-            shared.now_us(),
-            AuthStatus::Busy,
-        )
-        .await;
         conn.close(5u32.into(), b"busy");
         return;
     }
 
-    if let Ok(mut rl) = shared.rate_limiter.lock() {
-        rl.record_success(peer_ip);
-    }
+    run_active_session(
+        conn,
+        ctrl_send,
+        ctrl_recv,
+        shared,
+        client_name,
+        phone_fp_hex,
+        peer_addr,
+    )
+    .await;
+}
+
+async fn run_active_session<B: InputBackend + Send + 'static>(
+    conn: Connection,
+    mut ctrl_send: SendStream,
+    mut ctrl_recv: RecvStream,
+    shared: Arc<SharedState<B>>,
+    client_name: String,
+    phone_fp_hex: String,
+    peer_addr: SocketAddr,
+) {
     if let Ok(mut tracker) = shared.tracker.lock() {
         tracker.reset();
     }
+    if let Ok(mut fp) = shared.active_client_fp.lock() {
+        *fp = Some(phone_fp_hex.clone());
+    }
     if let Ok(mut tel) = shared.telemetry.lock() {
         tel.connected = true;
+        tel.client_name = Some(client_name);
         tel.client_addr = Some(peer_addr.to_string());
-    }
-
-    let ok_reply = encode_server_hello(ServerHello {
-        status: AuthStatus::Accepted,
-        fp_prefix: shared.fp_prefix,
-        server_time_us: shared.now_us(),
-    });
-    if write_framed(&mut ctrl_send, &ok_reply).await.is_err() {
-        cleanup_client(&conn, &shared);
-        return;
+        tel.client_fp_short = Some(format_short_fp(&phone_fp_hex));
     }
 
     let last_hb = Arc::new(Mutex::new(Instant::now()));
     let conn_done = Arc::new(Notify::new());
 
-    // Stream A task: heartbeat + ping/pong (never blocked by events/sync).
+    // Stream A task: dedicated heartbeat + ping/pong.
     let ctrl_shared = Arc::clone(&shared);
     let ctrl_hb = Arc::clone(&last_hb);
     let ctrl_done = Arc::clone(&conn_done);
@@ -595,7 +1017,7 @@ async fn handle_connection<B: InputBackend + Send + 'static>(
         }
     });
 
-    // Heartbeat watchdog + manual disconnect/stop listener.
+    // Heartbeat watchdog + manual disconnect / revoke / stop listener.
     let mut tick = tokio::time::interval(WATCHDOG_INTERVAL);
     loop {
         tokio::select! {
@@ -618,18 +1040,19 @@ async fn handle_connection<B: InputBackend + Send + 'static>(
     ctrl_task.abort();
     ev_task.abort();
     dg_task.abort();
-    cleanup_client(&conn, &shared);
+    cleanup_client(&shared);
 }
 
-fn cleanup_client<B: InputBackend + Send + 'static>(
-    conn: &Connection,
-    shared: &Arc<SharedState<B>>,
-) {
-    let _ = conn;
+fn cleanup_client<B: InputBackend + Send + 'static>(shared: &Arc<SharedState<B>>) {
     shared.release_all_now();
+    if let Ok(mut fp) = shared.active_client_fp.lock() {
+        *fp = None;
+    }
     shared.client_active.store(false, Ordering::SeqCst);
     if let Ok(mut tel) = shared.telemetry.lock() {
         tel.connected = false;
+        tel.client_name = None;
         tel.client_addr = None;
+        tel.client_fp_short = None;
     }
 }

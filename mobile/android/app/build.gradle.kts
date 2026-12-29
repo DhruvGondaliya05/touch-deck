@@ -7,7 +7,7 @@ plugins {
 android {
     namespace = "com.touchdeck.touch_deck_mobile"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -20,6 +20,10 @@ android {
         // Android 10+ per SPEC.md section 1.
         minSdk = 29
         targetSdk = flutter.targetSdkVersion
+        ndk {
+            // Milestone 1 builds ARM64 only for faster iteration and smaller test APKs.
+            abiFilters += listOf("arm64-v8a")
+        }
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`

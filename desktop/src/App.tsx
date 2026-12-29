@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import "./App.css";
+import { BrandMark } from "./BrandMark";
+import {
+  THEME_PACKS,
+  type ThemeMode,
+  type ThemePackId,
+  applyAndSaveTheme,
+  loadSavedTheme,
+} from "./theme";
 
 interface PendingApproval {
   phoneName: string;
@@ -55,6 +62,8 @@ interface DesktopStatus {
   devices: PairedDevice[];
 }
 
+type NavTab = "home" | "devices" | "settings";
+
 const EMPTY_STATUS: DesktopStatus = {
   running: false,
   paused: false,
@@ -87,8 +96,14 @@ const EMPTY_STATUS: DesktopStatus = {
   devices: [],
 };
 
+function fmtCountdown(secs: number): string {
+  const m = Math.floor(secs / 60);
+  const s = secs % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
 function fmtUs(us: number): string {
-  return us === 0 ? "—" : `${us} µs (${(us / 1000).toFixed(2)} ms)`;
+  return us === 0 ? "—" : `${(us / 1000).toFixed(2)} ms`;
 }
 
 function fmtTime(unixSec: number): string {
@@ -96,13 +111,79 @@ function fmtTime(unixSec: number): string {
   return new Date(unixSec * 1000).toLocaleString();
 }
 
-function App() {
+function ThemePicker({
+  pack,
+  mode,
+  onSelectPack,
+  onSelectMode,
+  compact = false,
+}: {
+  pack: ThemePackId;
+  mode: ThemeMode;
+  onSelectPack: (id: ThemePackId) => void;
+  onSelectMode: (m: ThemeMode) => void;
+  compact?: boolean;
+}) {
+  return (
+    <section className="panel" aria-label="Appearance theme picker">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <strong style={{ fontSize: 13.5 }}>Appearance</strong>
+        <div className="mode-seg" role="group" aria-label="Theme mode">
+          <button
+            type="button"
+            className={mode === "dark" ? "active" : ""}
+            onClick={() => onSelectMode("dark")}
+          >
+            Dark
+          </button>
+          <button
+            type="button"
+            className={mode === "light" ? "active" : ""}
+            onClick={() => onSelectMode("light")}
+          >
+            Light
+          </button>
+        </div>
+      </div>
+
+      <div className="swatches">
+        {THEME_PACKS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={`swatch-btn ${pack === t.id ? "active" : ""}`}
+            onClick={() => onSelectPack(t.id)}
+          >
+            <span
+              className="swatch-dot"
+              style={{ background: mode === "dark" ? t.swatchDark : t.swatchLight }}
+            />
+            <span>{compact ? t.shortName : t.name}</span>
+          </button>
+        ))}
+      </div>
+
+      <p style={{ margin: 0, fontSize: 12, color: "var(--td-muted)" }}>
+        Saved locally on this PC. Button positions stay locked across every theme.
+      </p>
+    </section>
+  );
+}
+
+export default function App() {
+  const initialTheme = loadSavedTheme();
+  const [pack, setPack] = useState<ThemePackId>(initialTheme.pack);
+  const [mode, setMode] = useState<ThemeMode>(initialTheme.mode);
+  const [tab, setTab] = useState<NavTab>("home");
+
   const [ips, setIps] = useState<string[]>([]);
   const [selectedIp, setSelectedIp] = useState("");
   const [status, setStatus] = useState<DesktopStatus>(EMPTY_STATUS);
   const [qr, setQr] = useState<PairingQr | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
 
   useEffect(() => {
     invoke<string[]>("list_local_ips")
@@ -123,9 +204,19 @@ function App() {
         .catch(() => {});
     };
     poll();
-    const timer = window.setInterval(poll, 300);
+    const timer = window.setInterval(poll, 350);
     return () => window.clearInterval(timer);
   }, []);
+
+  function onSelectPack(next: ThemePackId) {
+    setPack(next);
+    applyAndSaveTheme(next, mode);
+  }
+
+  function onSelectMode(next: ThemeMode) {
+    setMode(next);
+    applyAndSaveTheme(pack, next);
+  }
 
   async function onStartServer() {
     setError(null);
@@ -164,12 +255,16 @@ function App() {
     setStatus(await invoke<DesktopStatus>("respond_approval", { allow }));
   }
 
-  async function onRename(dev: PairedDevice) {
-    const next = window.prompt("New name for this phone:", dev.name);
-    if (!next || next.trim() === "" || next.trim() === dev.name) return;
+  async function onSaveRename(id: string) {
+    const trimmed = renameDraft.trim();
+    if (!trimmed) {
+      setRenamingId(null);
+      return;
+    }
     setError(null);
     try {
-      setStatus(await invoke<DesktopStatus>("rename_device", { id: dev.id, newName: next.trim() }));
+      setStatus(await invoke<DesktopStatus>("rename_device", { id, newName: trimmed }));
+      setRenamingId(null);
     } catch (e) {
       setError(String(e));
     }
@@ -199,193 +294,441 @@ function App() {
     window.setTimeout(() => setCopied(false), 1500);
   }
 
-  const badgeText = !status.running
-    ? "Stopped"
+  const dotClass = !status.running
+    ? "dot-muted"
     : status.paused
-      ? "Paused (input frozen)"
+      ? "dot-warn"
       : status.connected
-        ? `Phone connected: ${status.clientName ?? "Unknown"}`
+        ? "dot-ok"
+        : "dot-muted";
+
+  const pillText = !status.running
+    ? "Server stopped"
+    : status.paused
+      ? "Paused · Input frozen"
+      : status.connected
+        ? `Connected · ${status.clientName ?? "Phone"}`
         : "Waiting for paired phone";
 
-  const badgeClass = !status.running
-    ? "badge stopped"
-    : status.paused
-      ? "badge paused"
-      : status.connected
-        ? "badge connected"
-        : "badge waiting";
-
-  return (
-    <main className="panel">
-      <header className="top">
+  const renderDevicesTable = () => (
+    <section>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 10 }}>
         <div>
-          <h1>Touch Deck</h1>
-          <p className="sub">
-            {status.pcName || "PC"} {status.bindAddr ? `• ${status.bindAddr}` : ""}{" "}
-            {status.mdnsActive ? "• mDNS on" : ""}
-          </p>
+          <h2 className="section-title">Paired devices</h2>
+          <p className="section-sub">Removing a phone disconnects it right away and releases any held keys.</p>
         </div>
-        <span className={badgeClass}>{badgeText}</span>
-      </header>
+        <span className="mono" style={{ fontSize: 12, color: "var(--td-muted)" }}>
+          {status.devices.length} saved
+        </span>
+      </div>
 
-      {status.hotkeyError && <p className="warn">{status.hotkeyError}</p>}
-      {status.mdnsError && <p className="hint">mDNS note: {status.mdnsError} (last-known IP fallback still works.)</p>}
-      {error && <p className="warn">{error}</p>}
-
-      {status.pendingApproval && (
-        <section className="card approval">
-          <h2>Allow “{status.pendingApproval.phoneName}”?</h2>
-          <p className="sub">
-            Confirm this 6-digit code matches the phone screen before clicking Allow:
-          </p>
-          <div className="sas mono">{status.pendingApproval.sasCode}</div>
-          <p className="hint">
-            From {status.pendingApproval.peerAddr} • Fingerprint {status.pendingApproval.phoneFpShort}
-          </p>
-          <div className="row">
-            <button className="primary" onClick={() => onRespond(true)}>
-              Allow device
-            </button>
-            <button className="danger" onClick={() => onRespond(false)}>
-              Deny
-            </button>
-          </div>
-        </section>
-      )}
-
-      <section className="card controls">
-        <label>
-          <span>Wi-Fi / Local IP</span>
-          <select
-            value={selectedIp}
-            onChange={(e) => setSelectedIp(e.target.value)}
-            disabled={status.running}
-          >
-            {ips.map((ip) => (
-              <option key={ip} value={ip}>
-                {ip}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        {!status.running ? (
-          <button className="primary" onClick={onStartServer} disabled={!selectedIp}>
-            Start Server
-          </button>
-        ) : (
-          <>
-            <button className="primary" onClick={onAddDevice} disabled={status.pairingActive || !!status.pendingApproval}>
-              Add device
-            </button>
-            <button onClick={onTogglePause}>
-              {status.paused ? "Resume input" : "Pause (Ctrl+Alt+Shift+P)"}
-            </button>
-            <button onClick={onDisconnect} disabled={!status.connected}>
-              Disconnect
-            </button>
-            <button className="danger" onClick={onStopServer}>
-              Stop Server
-            </button>
-          </>
-        )}
-      </section>
-
-      {qr && status.pairingActive && !status.pendingApproval && (
-        <section className="card qr-card">
-          <img
-            className="qr-img"
-            src={`data:image/svg+xml;utf8,${encodeURIComponent(qr.qrSvg)}`}
-            alt="One-time pairing QR code"
-          />
-          <div className="qr-meta">
-            <h2>Scan with Touch Deck on Android</h2>
-            <p className="sub">
-              One-time code expires in <strong className="mono">{status.pairingRemainingSecs}s</strong>.
-              Nothing is trusted until you click Allow.
-            </p>
-            <div className="row">
-              <button onClick={onCopyFallback}>
-                {copied ? "Copied!" : "Copy pairing text (fallback)"}
-              </button>
-              <button onClick={onCancelPairing}>Cancel</button>
-            </div>
-          </div>
-        </section>
-      )}
-
-      <section className="card">
-        <h2>Paired Devices ({status.devices.length})</h2>
-        {status.devices.length === 0 ? (
-          <p className="sub">No paired phones yet. Click <strong>Add device</strong> to show a QR code.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Device</th>
-                <th>Fingerprint</th>
-                <th>Last seen</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {status.devices.map((dev) => (
+      {status.devices.length === 0 ? (
+        <div className="panel">
+          <p className="section-sub">No paired phones yet. Click <strong>Add a device</strong> to show a one-time QR code.</p>
+        </div>
+      ) : (
+        <table className="dev-table">
+          <thead>
+            <tr>
+              <th>Device</th>
+              <th>Status</th>
+              <th>Last seen</th>
+              <th style={{ textAlign: "right" }}>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {status.devices.map((dev) => {
+              const isActive = status.connected && status.clientFpShort === dev.fpShort;
+              const isEditing = renamingId === dev.id;
+              return (
                 <tr key={dev.id}>
-                  <td>{dev.name}</td>
-                  <td className="mono">{dev.fpShort}</td>
-                  <td>{fmtTime(dev.lastSeenUnix)}</td>
-                  <td className="actions">
-                    <button onClick={() => onRename(dev)}>Rename</button>
-                    <button className="danger" onClick={() => onRevoke(dev)}>
-                      Remove
-                    </button>
+                  <td>
+                    {isEditing ? (
+                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        <input
+                          className="input"
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void onSaveRename(dev.id);
+                            if (e.key === "Escape") setRenamingId(null);
+                          }}
+                          autoFocus
+                          aria-label="New device name"
+                        />
+                        <button className="btn btn-signal btn-sm" type="button" onClick={() => void onSaveRename(dev.id)}>
+                          Save
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div style={{ fontWeight: 600 }}>{dev.name}</div>
+                        <div className="mono" style={{ fontSize: 12, color: "var(--td-muted)" }}>
+                          ID {dev.fpShort}
+                        </div>
+                      </>
+                    )}
+                  </td>
+                  <td>
+                    {isActive ? (
+                      <span className="pill"><span className="dot dot-ok" />Connected</span>
+                    ) : (
+                      <span style={{ color: "var(--td-muted)", fontSize: 13 }}>Offline</span>
+                    )}
+                  </td>
+                  <td style={{ color: "var(--td-muted)", fontSize: 13 }}>{fmtTime(dev.lastSeenUnix)}</td>
+                  <td>
+                    <div className="row-actions">
+                      <button
+                        className="btn btn-outline btn-sm"
+                        type="button"
+                        onClick={() => {
+                          setRenamingId(dev.id);
+                          setRenameDraft(dev.name);
+                        }}
+                      >
+                        Rename
+                      </button>
+                      <button className="btn btn-danger btn-sm" type="button" onClick={() => void onRevoke(dev)}>
+                        Remove
+                      </button>
+                    </div>
                   </td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-
-      <section className="card">
-        <h2>PC Measurements</h2>
-        <table>
-          <tbody>
-            <tr>
-              <td>PC fingerprint prefix</td>
-              <td className="mono">{status.pcFpShort || "—"}</td>
-            </tr>
-            <tr>
-              <td>Connected phone</td>
-              <td className="mono">
-                {status.clientAddr ? `${status.clientName ?? ""} (${status.clientAddr})` : "—"}
-              </td>
-            </tr>
-            <tr>
-              <td>Move packets / gaps / stale / malformed</td>
-              <td className="mono">
-                {status.packetsReceived} / {status.gapCount} / {status.ignoredStale} / {status.malformedDropped}
-              </td>
-            </tr>
-            <tr>
-              <td>Auth failures / rate-limited / release-all</td>
-              <td className="mono">
-                {status.authFailures} / {status.rateLimitedCount} / {status.releaseAllCalls}
-              </td>
-            </tr>
-            <tr>
-              <td>PC receive → SendInput (min / med / p95 / max)</td>
-              <td className="mono">
-                {status.inputCount === 0
-                  ? "No moves yet"
-                  : `${fmtUs(status.inputMinUs)} | ${fmtUs(status.inputMedianUs)} | ${fmtUs(status.inputP95Us)} | ${fmtUs(status.inputMaxUs)}`}
-              </td>
-            </tr>
+              );
+            })}
           </tbody>
         </table>
-      </section>
-    </main>
+      )}
+    </section>
+  );
+
+  return (
+    <div className="shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <BrandMark pack={pack} />
+          <span>Touch Deck</span>
+        </div>
+
+        <nav className="nav" aria-label="Main navigation">
+          <button
+            type="button"
+            className={`nav-btn ${tab === "home" ? "active" : ""}`}
+            onClick={() => setTab("home")}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 10.5 12 3l9 7.5" /><path d="M5 10v10h14V10" />
+            </svg>
+            Home &amp; Pairing
+          </button>
+
+          <button type="button" className="nav-btn" disabled title="Custom deck editor arrives in Milestone 5">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+            Deck Editor
+            <span className="nav-soon">M5</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-btn ${tab === "devices" ? "active" : ""}`}
+            onClick={() => setTab("devices")}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="7" y="2" width="10" height="20" rx="2" /><path d="M11 18h2" />
+            </svg>
+            Paired Devices
+          </button>
+
+          <button
+            type="button"
+            className={`nav-btn ${tab === "settings" ? "active" : ""}`}
+            onClick={() => setTab("settings")}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+            </svg>
+            Settings
+          </button>
+        </nav>
+
+        <div className="sidebar-foot">
+          <button
+            type="button"
+            className={`btn pause-btn ${status.paused ? "paused" : ""}`}
+            onClick={() => void onTogglePause()}
+            disabled={!status.running}
+          >
+            <span>{status.paused ? "Resume input" : "Pause all input"}</span>
+            <span className="mono" style={{ fontSize: 11, fontWeight: 500, opacity: 0.78 }}>
+              Ctrl + Alt + Shift + P
+            </span>
+          </button>
+          <p className="limit-note">
+            Normal-permission mode: cannot control admin windows, UAC prompts, or the lock screen.
+          </p>
+        </div>
+      </aside>
+
+      <div className="main">
+        <header className="topbar">
+          <div className="topbar-left">
+            <h1 className="display">{status.pcName || "Touch Deck PC"}</h1>
+            <span className="pill">
+              <span className={`dot ${dotClass}`} />
+              <span>{pillText}</span>
+            </span>
+          </div>
+
+          <div className="link-rail">
+            <strong>{status.clientName || "Phone"}</strong>
+            <i />
+            <span>{status.mdnsActive ? "mDNS" : "LAN"}</span>
+            <i />
+            <strong>PC</strong>
+          </div>
+
+          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            {status.connected && (
+              <button className="btn btn-outline btn-sm" type="button" onClick={() => void onDisconnect()}>
+                Disconnect
+              </button>
+            )}
+          </div>
+        </header>
+
+        <main className="content">
+          {error && <div className="alert-banner" style={{ marginBottom: 18 }}>{error}</div>}
+          {status.hotkeyError && <div className="alert-banner" style={{ marginBottom: 18 }}>{status.hotkeyError}</div>}
+
+          {tab === "home" && (
+            <div className="home-grid">
+              <div className="stack">
+                {status.pendingApproval && (
+                  <section className="approve-banner" aria-label="Incoming pairing request">
+                    <div>
+                      <div style={{ fontSize: 14.5, fontWeight: 600 }}>
+                        Allow “{status.pendingApproval.phoneName}” to control this PC?
+                      </div>
+                      <div style={{ fontSize: 12.5, color: "var(--td-muted)", marginTop: 2 }}>
+                        Confirm this 6-digit code matches your phone screen before clicking Allow.
+                      </div>
+                      <div className="sas-code">{status.pendingApproval.sasCode}</div>
+                      <div className="mono" style={{ fontSize: 11.5, color: "var(--td-muted)", marginTop: 4 }}>
+                        {status.pendingApproval.peerAddr} · ID {status.pendingApproval.phoneFpShort}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 10, flexShrink: 0 }}>
+                      <button className="btn btn-outline" type="button" onClick={() => void onRespond(false)}>
+                        Deny
+                      </button>
+                      <button className="btn btn-signal" type="button" onClick={() => void onRespond(true)}>
+                        Allow device
+                      </button>
+                    </div>
+                  </section>
+                )}
+
+                {renderDevicesTable()}
+
+                <section className="panel" aria-label="Connection status">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600, fontSize: 13.5 }}>
+                        <span className={`dot ${status.running ? "dot-ok" : "dot-warn"}`} />
+                        <span>
+                          {status.running
+                            ? "Ready on local Wi-Fi"
+                            : "Server stopped — start it in Settings"}
+                        </span>
+                      </div>
+                      <p className="section-sub" style={{ marginTop: 4 }}>
+                        {status.running ? (
+                          <>
+                            Listening on <span className="mono">{status.bindAddr}</span> (UDP) ·{" "}
+                            {status.mdnsActive ? (
+                              <>mDNS <span className="mono">_touchdeck._udp</span> active</>
+                            ) : (
+                              "mDNS unavailable (last-known IP still works)"
+                            )}
+                          </>
+                        ) : (
+                          "Choose your Wi-Fi adapter in Settings to accept connections."
+                        )}
+                      </p>
+                    </div>
+                    <button className="btn btn-outline btn-sm" type="button" onClick={() => setTab("settings")}>
+                      Settings
+                    </button>
+                  </div>
+                  {status.mdnsError && (
+                    <p style={{ margin: 0, fontSize: 12, color: "var(--td-warn)" }}>
+                      mDNS note: {status.mdnsError}
+                    </p>
+                  )}
+                </section>
+              </div>
+
+              <div className="stack">
+                <section className="panel" aria-label="Pair a new device">
+                  <div>
+                    <h2 className="section-title" style={{ fontSize: 17 }}>Add a device</h2>
+                    <p className="section-sub">Single-use pairing code (2-minute limit). Scan from Touch Deck on Android.</p>
+                  </div>
+
+                  {qr && status.pairingActive && !status.pendingApproval ? (
+                    <>
+                      <div className="qr-well">
+                        <img
+                          className="qr-img"
+                          src={`data:image/svg+xml;utf8,${encodeURIComponent(qr.qrSvg)}`}
+                          alt="One-time pairing QR code"
+                        />
+                      </div>
+                      <div className="qr-meta">
+                        <span>Expires in <strong className="mono">{fmtCountdown(status.pairingRemainingSecs)}</strong></span>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button className="btn btn-outline btn-sm" type="button" onClick={() => void onCopyFallback()}>
+                            {copied ? "Copied!" : "Copy text"}
+                          </button>
+                          <button className="btn btn-outline btn-sm" type="button" onClick={() => void onCancelPairing()}>
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <button
+                      className="btn btn-signal"
+                      type="button"
+                      onClick={() => void onAddDevice()}
+                      disabled={!status.running || !!status.pendingApproval}
+                      style={{ width: "100%" }}
+                    >
+                      Show pairing QR code
+                    </button>
+                  )}
+                </section>
+
+                <ThemePicker
+                  pack={pack}
+                  mode={mode}
+                  onSelectPack={onSelectPack}
+                  onSelectMode={onSelectMode}
+                  compact
+                />
+              </div>
+            </div>
+          )}
+
+          {tab === "devices" && (
+            <div className="stack" style={{ maxWidth: 860 }}>
+              {renderDevicesTable()}
+
+              <section className="panel">
+                <h2 className="section-title" style={{ fontSize: 16 }}>Live session measurements</h2>
+                <div className="diag-grid">
+                  <div className="diag-row">
+                    <span>PC key ID</span>
+                    <span className="mono">{status.pcFpShort || "—"}</span>
+                  </div>
+                  <div className="diag-row">
+                    <span>Active phone</span>
+                    <span className="mono">{status.clientAddr || "—"}</span>
+                  </div>
+                  <div className="diag-row">
+                    <span>Move packets / gaps / stale</span>
+                    <span className="mono">
+                      {status.packetsReceived} / {status.gapCount} / {status.ignoredStale}
+                    </span>
+                  </div>
+                  <div className="diag-row">
+                    <span>Dropped malformed</span>
+                    <span className="mono">{status.malformedDropped}</span>
+                  </div>
+                  <div className="diag-row">
+                    <span>Auth failures / rate-limited</span>
+                    <span className="mono">
+                      {status.authFailures} / {status.rateLimitedCount}
+                    </span>
+                  </div>
+                  <div className="diag-row">
+                    <span>Safety release-all calls</span>
+                    <span className="mono">{status.releaseAllCalls}</span>
+                  </div>
+                  <div className="diag-row">
+                    <span>PC receive → SendInput (med / p95)</span>
+                    <span className="mono">
+                      {status.inputCount === 0
+                        ? "—"
+                        : `${fmtUs(status.inputMedianUs)} / ${fmtUs(status.inputP95Us)}`}
+                    </span>
+                  </div>
+                  <div className="diag-row">
+                    <span>Global pause hotkey</span>
+                    <span className="mono">{status.hotkeyRegistered ? "Active" : "Unavailable"}</span>
+                  </div>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {tab === "settings" && (
+            <div className="stack" style={{ maxWidth: 720 }}>
+              <ThemePicker
+                pack={pack}
+                mode={mode}
+                onSelectPack={onSelectPack}
+                onSelectMode={onSelectMode}
+              />
+
+              <section className="panel">
+                <div>
+                  <h2 className="section-title" style={{ fontSize: 17 }}>Local Wi-Fi server</h2>
+                  <p className="section-sub">Pick the network adapter connected to your home 5 GHz Wi-Fi.</p>
+                </div>
+                <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                  <select
+                    className="input mono"
+                    value={selectedIp}
+                    onChange={(e) => setSelectedIp(e.target.value)}
+                    disabled={status.running}
+                    style={{ minWidth: 220 }}
+                    aria-label="Local IPv4 address"
+                  >
+                    {ips.map((ip) => (
+                      <option key={ip} value={ip}>{ip}</option>
+                    ))}
+                  </select>
+                  {!status.running ? (
+                    <button className="btn btn-signal" type="button" onClick={() => void onStartServer()} disabled={!selectedIp}>
+                      Start Server
+                    </button>
+                  ) : (
+                    <button className="btn btn-danger" type="button" onClick={() => void onStopServer()}>
+                      Stop Server
+                    </button>
+                  )}
+                </div>
+              </section>
+
+              <section className="panel">
+                <h2 className="section-title" style={{ fontSize: 17 }}>Known limits</h2>
+                <ul className="limits-list">
+                  <li>Cannot control administrator windows, the UAC prompt, or the Windows lock screen from a normal-permission app.</li>
+                  <li>Windows Firewall blocks local connections on “Public” Wi-Fi unless Touch Deck UDP port 47830 is allowed on your local subnet.</li>
+                  <li>Guest and college Wi-Fi networks sometimes block phones and PCs from talking directly (a phone hotspot works as a fallback).</li>
+                  <li>Typed text and pressed keys are never logged or sent to any server.</li>
+                </ul>
+              </section>
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
   );
 }
-
-export default App;

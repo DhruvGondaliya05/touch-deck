@@ -1,11 +1,30 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme-pack="field-studio" data-mode="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Touch Deck</title>
+    <script>
+      (function () {
+        var valid = [
+          "field-studio",
+          "monolith",
+          "atelier-stone",
+          "amber-console",
+          "copper-workshop",
+          "ultraviolet-lab",
+        ];
+        try {
+          var pack = localStorage.getItem("td-theme-pack") || "field-studio";
+          var mode = localStorage.getItem("td-theme-mode") || "dark";
+          if (valid.indexOf(pack) === -1) pack = "field-studio";
+          if (mode !== "light") mode = "dark";
+          document.documentElement.setAttribute("data-theme-pack", pack);
+          document.documentElement.setAttribute("data-mode", mode);
+        } catch (e) {}
+      })();
+    </script>
   </head>
-
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

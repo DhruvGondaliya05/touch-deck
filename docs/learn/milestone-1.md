@@ -27,6 +27,21 @@ flowchart LR
 - **PC receive → `SendInput`:** exact on the PC's own clock (in microseconds).
 - **Touch batching probe:** measures both Flutter's `PointerMoveEvent` arrival gaps and Android's native `MotionEvent.historySize` so we can see with real data whether Flutter holds touch events until the next screen frame.
 
+## Real-device measured results (owner's 5 GHz Wi-Fi test)
+
+Recorded from the owner's phone screenshot after moving the cursor smoothly on real Wi-Fi (`n = 137` ping samples, `778` move packets sent):
+
+| Measure | Measured | Target | Status |
+|---|---|---|---|
+| Network RTT median | **`8.1 ms`** | `≤ 10 ms` | **Passed** |
+| Network RTT 95th percentile | **`12.8 ms`** | `≤ 25 ms` | **Passed** |
+| Network RTT min / max | `4.1 ms` / `58.7 ms` | — | Occasional Wi-Fi spike |
+| Est. one-way delay (at screenshot) | `2.9 ms ± 2.9 ms` | — | Includes asymmetry bound |
+| Flutter `PointerMove` gap (min / med / p95) | `7.0 ms` / **`8.0 ms`** / `33.0 ms` | — | Full ~120 Hz delivery |
+| Android `MotionEvent` batching | `moves=845`, `batched=30` (`3.6%`), `hist=71`, `gap=7 / 11.2 / 117 ms` | — | Low batching; Flutter `Listener` is sufficient |
+
+**Gate decision:** **PASSED** — moving to Milestone 2 without needing a native Android touch collector.
+
 ## Automated checks (real measured results)
 
 - **Rust workspace (`fmt`, `clippy -- -D warnings`, `test`):** all **13 tests passed, 0 failed**:

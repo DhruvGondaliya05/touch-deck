@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1741418780;
+  int get rustContentHash => -1329880004;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -79,14 +79,25 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
-  Future<SessionInfo> crateApiConnectExperiment({
+  Future<SessionInfo> crateApiConnectPaired({
+    required String identityBlob,
+    required String pcFpHex,
     required String addr,
-    required String secretCode,
   });
 
-  void crateApiDisconnectExperiment();
+  void crateApiDisconnectSession();
+
+  String crateApiGeneratePhoneIdentity({required String deviceName});
 
   MetricsSnapshot crateApiGetMetrics();
+
+  String? crateApiGetPairingSasCode();
+
+  Future<PairedPcResult> crateApiPairFromQr({
+    required String identityBlob,
+    required String phoneName,
+    required String qrJson,
+  });
 
   void crateApiSendMouseButton({required bool right, required bool down});
 
@@ -114,16 +125,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
-  Future<SessionInfo> crateApiConnectExperiment({
+  Future<SessionInfo> crateApiConnectPaired({
+    required String identityBlob,
+    required String pcFpHex,
     required String addr,
-    required String secretCode,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(identityBlob, serializer);
+          sse_encode_String(pcFpHex, serializer);
           sse_encode_String(addr, serializer);
-          sse_encode_String(secretCode, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -135,20 +148,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_session_info,
           decodeErrorData: sse_decode_String,
         ),
-        constMeta: kCrateApiConnectExperimentConstMeta,
-        argValues: [addr, secretCode],
+        constMeta: kCrateApiConnectPairedConstMeta,
+        argValues: [identityBlob, pcFpHex, addr],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiConnectExperimentConstMeta => const TaskConstMeta(
-    debugName: "connect_experiment",
-    argNames: ["addr", "secretCode"],
+  TaskConstMeta get kCrateApiConnectPairedConstMeta => const TaskConstMeta(
+    debugName: "connect_paired",
+    argNames: ["identityBlob", "pcFpHex", "addr"],
   );
 
   @override
-  void crateApiDisconnectExperiment() {
+  void crateApiDisconnectSession() {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
@@ -159,15 +172,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiDisconnectExperimentConstMeta,
+        constMeta: kCrateApiDisconnectSessionConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiDisconnectExperimentConstMeta =>
-      const TaskConstMeta(debugName: "disconnect_experiment", argNames: []);
+  TaskConstMeta get kCrateApiDisconnectSessionConstMeta =>
+      const TaskConstMeta(debugName: "disconnect_session", argNames: []);
+
+  @override
+  String crateApiGeneratePhoneIdentity({required String deviceName}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(deviceName, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiGeneratePhoneIdentityConstMeta,
+        argValues: [deviceName],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGeneratePhoneIdentityConstMeta =>
+      const TaskConstMeta(
+        debugName: "generate_phone_identity",
+        argNames: ["deviceName"],
+      );
 
   @override
   MetricsSnapshot crateApiGetMetrics() {
@@ -175,7 +214,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 4)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_metrics_snapshot,
@@ -192,6 +231,64 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "get_metrics", argNames: []);
 
   @override
+  String? crateApiGetPairingSasCode() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 5)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiGetPairingSasCodeConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetPairingSasCodeConstMeta =>
+      const TaskConstMeta(debugName: "get_pairing_sas_code", argNames: []);
+
+  @override
+  Future<PairedPcResult> crateApiPairFromQr({
+    required String identityBlob,
+    required String phoneName,
+    required String qrJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(identityBlob, serializer);
+          sse_encode_String(phoneName, serializer);
+          sse_encode_String(qrJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 6,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_paired_pc_result,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiPairFromQrConstMeta,
+        argValues: [identityBlob, phoneName, qrJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPairFromQrConstMeta => const TaskConstMeta(
+    debugName: "pair_from_qr",
+    argNames: ["identityBlob", "phoneName", "qrJson"],
+  );
+
+  @override
   void crateApiSendMouseButton({required bool right, required bool down}) {
     return handler.executeSync(
       SyncTask(
@@ -199,7 +296,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(right, serializer);
           sse_encode_bool(down, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 4)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -232,7 +329,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_32(seq, serializer);
           sse_encode_i_32(totalDx, serializer);
           sse_encode_i_32(totalDy, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 5)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -265,7 +362,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_32(seq, serializer);
           sse_encode_i_32(totalDx, serializer);
           sse_encode_i_32(totalDy, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 6)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -337,7 +434,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return MetricsSnapshot(
       connected: dco_decode_bool(arr[0]),
-      fpPrefix: dco_decode_String(arr[1]),
+      fpShort: dco_decode_String(arr[1]),
       packetsSent: dco_decode_CastedPrimitive_u_64(arr[2]),
       pingCount: dco_decode_CastedPrimitive_u_64(arr[3]),
       rttMinUs: dco_decode_CastedPrimitive_u_64(arr[4]),
@@ -358,13 +455,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PairedPcResult dco_decode_paired_pc_result(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return PairedPcResult(
+      pcName: dco_decode_String(arr[0]),
+      pcFpHex: dco_decode_String(arr[1]),
+      pcFpShort: dco_decode_String(arr[2]),
+      lastAddr: dco_decode_String(arr[3]),
+    );
+  }
+
+  @protected
   SessionInfo dco_decode_session_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
     if (arr.length != 2)
       throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
     return SessionInfo(
-      fpPrefix: dco_decode_String(arr[0]),
+      fpShort: dco_decode_String(arr[0]),
       serverAddr: dco_decode_String(arr[1]),
     );
   }
@@ -443,7 +554,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   MetricsSnapshot sse_decode_metrics_snapshot(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_connected = sse_decode_bool(deserializer);
-    var var_fpPrefix = sse_decode_String(deserializer);
+    var var_fpShort = sse_decode_String(deserializer);
     var var_packetsSent = sse_decode_CastedPrimitive_u_64(deserializer);
     var var_pingCount = sse_decode_CastedPrimitive_u_64(deserializer);
     var var_rttMinUs = sse_decode_CastedPrimitive_u_64(deserializer);
@@ -456,7 +567,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_lastError = sse_decode_opt_String(deserializer);
     return MetricsSnapshot(
       connected: var_connected,
-      fpPrefix: var_fpPrefix,
+      fpShort: var_fpShort,
       packetsSent: var_packetsSent,
       pingCount: var_pingCount,
       rttMinUs: var_rttMinUs,
@@ -482,11 +593,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PairedPcResult sse_decode_paired_pc_result(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_pcName = sse_decode_String(deserializer);
+    var var_pcFpHex = sse_decode_String(deserializer);
+    var var_pcFpShort = sse_decode_String(deserializer);
+    var var_lastAddr = sse_decode_String(deserializer);
+    return PairedPcResult(
+      pcName: var_pcName,
+      pcFpHex: var_pcFpHex,
+      pcFpShort: var_pcFpShort,
+      lastAddr: var_lastAddr,
+    );
+  }
+
+  @protected
   SessionInfo sse_decode_session_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_fpPrefix = sse_decode_String(deserializer);
+    var var_fpShort = sse_decode_String(deserializer);
     var var_serverAddr = sse_decode_String(deserializer);
-    return SessionInfo(fpPrefix: var_fpPrefix, serverAddr: var_serverAddr);
+    return SessionInfo(fpShort: var_fpShort, serverAddr: var_serverAddr);
   }
 
   @protected
@@ -565,7 +691,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bool(self.connected, serializer);
-    sse_encode_String(self.fpPrefix, serializer);
+    sse_encode_String(self.fpShort, serializer);
     sse_encode_CastedPrimitive_u_64(self.packetsSent, serializer);
     sse_encode_CastedPrimitive_u_64(self.pingCount, serializer);
     sse_encode_CastedPrimitive_u_64(self.rttMinUs, serializer);
@@ -589,9 +715,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_paired_pc_result(
+    PairedPcResult self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.pcName, serializer);
+    sse_encode_String(self.pcFpHex, serializer);
+    sse_encode_String(self.pcFpShort, serializer);
+    sse_encode_String(self.lastAddr, serializer);
+  }
+
+  @protected
   void sse_encode_session_info(SessionInfo self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.fpPrefix, serializer);
+    sse_encode_String(self.fpShort, serializer);
     sse_encode_String(self.serverAddr, serializer);
   }
 

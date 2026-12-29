@@ -3,11 +3,14 @@
 use std::net::SocketAddr;
 use std::sync::{Mutex, OnceLock};
 use tokio::runtime::Runtime;
-use touch_deck_net::ExperimentClient;
+use touch_deck_net::{
+    TouchDeckClient, deserialize_identity_blob, generate_identity, serialize_identity_blob,
+};
 use touch_deck_protocol::MouseBtn;
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
-static CLIENT: OnceLock<Mutex<Option<ExperimentClient>>> = OnceLock::new();
+static CLIENT: OnceLock<Mutex<Option<TouchDeckClient>>> = OnceLock::new();
+static PAIRING_SAS: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 
 fn runtime() -> &'static Runtime {
     RUNTIME.get_or_init(|| {
@@ -19,18 +22,29 @@ fn runtime() -> &'static Runtime {
     })
 }
 
-fn client_slot() -> &'static Mutex<Option<ExperimentClient>> {
+fn client_slot() -> &'static Mutex<Option<TouchDeckClient>> {
     CLIENT.get_or_init(|| Mutex::new(None))
 }
 
+fn sas_slot() -> &'static Mutex<Option<String>> {
+    PAIRING_SAS.get_or_init(|| Mutex::new(None))
+}
+
+pub struct PairedPcResult {
+    pub pc_name: String,
+    pub pc_fp_hex: String,
+    pub pc_fp_short: String,
+    pub last_addr: String,
+}
+
 pub struct SessionInfo {
-    pub fp_prefix: String,
+    pub fp_short: String,
     pub server_addr: String,
 }
 
 pub struct MetricsSnapshot {
     pub connected: bool,
-    pub fp_prefix: String,
+    pub fp_short: String,
     pub packets_sent: u64,
     pub ping_count: u64,
     pub rtt_min_us: u64,
@@ -43,29 +57,87 @@ pub struct MetricsSnapshot {
     pub last_error: Option<String>,
 }
 
-/// Connect to the PC experiment server at `ip:port` using the 8-char code.
-pub fn connect_experiment(addr: String, secret_code: String) -> Result<SessionInfo, String> {
+/// Generate a fresh persistent phone TLS identity blob (encrypted on Android
+/// using `AndroidKeyStore` AES-256-GCM before saving).
+#[flutter_rust_bridge::frb(sync)]
+pub fn generate_phone_identity(device_name: String) -> Result<String, String> {
+    let id = generate_identity(&device_name)?;
+    serialize_identity_blob(&id)
+}
+
+/// Poll the 6-digit matching verification code while awaiting PC approval.
+#[flutter_rust_bridge::frb(sync)]
+pub fn get_pairing_sas_code() -> Option<String> {
+    sas_slot().lock().ok().and_then(|g| g.clone())
+}
+
+/// Scan-and-pair with a PC using the scanned QR JSON payload and this phone's
+/// stored identity blob. Transitions straight into an active session if approved.
+pub fn pair_from_qr(
+    identity_blob: String,
+    phone_name: String,
+    qr_json: String,
+) -> Result<PairedPcResult, String> {
+    let identity = deserialize_identity_blob(&identity_blob)?;
+    disconnect_session();
+    if let Ok(mut sas) = sas_slot().lock() {
+        *sas = None;
+    }
+
+    let result = runtime().block_on(TouchDeckClient::pair_with_qr(
+        &identity,
+        &phone_name,
+        &qr_json,
+        |code| {
+            if let Ok(mut sas) = sas_slot().lock() {
+                *sas = Some(code);
+            }
+        },
+    ));
+
+    if let Ok(mut sas) = sas_slot().lock() {
+        *sas = None;
+    }
+
+    let (client, pc_info) = result?;
+    if let Ok(mut guard) = client_slot().lock() {
+        *guard = Some(client);
+    }
+    Ok(PairedPcResult {
+        pc_name: pc_info.pc_name,
+        pc_fp_hex: pc_info.pc_fp_hex,
+        pc_fp_short: pc_info.pc_fp_short,
+        last_addr: pc_info.last_addr,
+    })
+}
+
+/// Reconnect to a previously paired PC without any QR code or token.
+pub fn connect_paired(
+    identity_blob: String,
+    pc_fp_hex: String,
+    addr: String,
+) -> Result<SessionInfo, String> {
     let parsed: SocketAddr = addr
         .trim()
         .parse()
-        .map_err(|_| "Enter the PC address like 192.168.1.10:54321".to_string())?;
+        .map_err(|_| "Enter the PC address like 192.168.1.10:47830".to_string())?;
+    let identity = deserialize_identity_blob(&identity_blob)?;
+    disconnect_session();
 
-    disconnect_experiment();
-
-    let client = runtime().block_on(ExperimentClient::connect(parsed, &secret_code))?;
-    let fp_prefix = client.fingerprint_prefix_display();
+    let client = runtime().block_on(TouchDeckClient::reconnect(&identity, &pc_fp_hex, parsed))?;
+    let fp_short = client.fp_short().to_string();
     if let Ok(mut guard) = client_slot().lock() {
         *guard = Some(client);
     }
     Ok(SessionInfo {
-        fp_prefix,
+        fp_short,
         server_addr: parsed.to_string(),
     })
 }
 
 /// Disconnect from the PC immediately.
 #[flutter_rust_bridge::frb(sync)]
-pub fn disconnect_experiment() {
+pub fn disconnect_session() {
     if let Ok(mut guard) = client_slot().lock() {
         if let Some(client) = guard.take() {
             client.disconnect();
@@ -116,7 +188,7 @@ pub fn get_metrics() -> MetricsSnapshot {
             let m = client.metrics();
             return MetricsSnapshot {
                 connected: m.connected,
-                fp_prefix: m.fp_prefix,
+                fp_short: m.fp_short,
                 packets_sent: m.packets_sent,
                 ping_count: m.ping_count,
                 rtt_min_us: m.rtt.min_us,
@@ -132,7 +204,7 @@ pub fn get_metrics() -> MetricsSnapshot {
     }
     MetricsSnapshot {
         connected: false,
-        fp_prefix: String::new(),
+        fp_short: String::new(),
         packets_sent: 0,
         ping_count: 0,
         rtt_min_us: 0,

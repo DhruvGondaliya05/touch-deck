@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1741418780;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1329880004;
 
 // Section: executor
 
@@ -47,7 +47,7 @@ flutter_rust_bridge::frb_generated_default_handler!();
 
 // Section: wire_funcs
 
-fn wire__crate__api__connect_experiment_impl(
+fn wire__crate__api__connect_paired_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -55,7 +55,7 @@ fn wire__crate__api__connect_experiment_impl(
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "connect_experiment",
+            debug_name: "connect_paired",
             port: Some(port_),
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
@@ -69,26 +69,28 @@ fn wire__crate__api__connect_experiment_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_identity_blob = <String>::sse_decode(&mut deserializer);
+            let api_pc_fp_hex = <String>::sse_decode(&mut deserializer);
             let api_addr = <String>::sse_decode(&mut deserializer);
-            let api_secret_code = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
-                    let output_ok = crate::api::connect_experiment(api_addr, api_secret_code)?;
+                    let output_ok =
+                        crate::api::connect_paired(api_identity_blob, api_pc_fp_hex, api_addr)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
         },
     )
 }
-fn wire__crate__api__disconnect_experiment_impl(
+fn wire__crate__api__disconnect_session_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "disconnect_experiment",
+            debug_name: "disconnect_session",
             port: None,
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
         },
@@ -105,8 +107,38 @@ fn wire__crate__api__disconnect_experiment_impl(
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>({
-                    crate::api::disconnect_experiment();
+                    crate::api::disconnect_session();
                 })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__generate_phone_identity_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "generate_phone_identity",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_device_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, String>((move || {
+                let output_ok = crate::api::generate_phone_identity(api_device_name)?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -138,6 +170,71 @@ fn wire__crate__api__get_metrics_impl(
                 let output_ok = Ok::<_, ()>(crate::api::get_metrics())?;
                 std::result::Result::Ok(output_ok)
             })())
+        },
+    )
+}
+fn wire__crate__api__get_pairing_sas_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "get_pairing_sas_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::get_pairing_sas_code())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__pair_from_qr_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "pair_from_qr",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_identity_blob = <String>::sse_decode(&mut deserializer);
+            let api_phone_name = <String>::sse_decode(&mut deserializer);
+            let api_qr_json = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::pair_from_qr(api_identity_blob, api_phone_name, api_qr_json)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
         },
     )
 }
@@ -292,7 +389,7 @@ impl SseDecode for crate::api::MetricsSnapshot {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_connected = <bool>::sse_decode(deserializer);
-        let mut var_fpPrefix = <String>::sse_decode(deserializer);
+        let mut var_fpShort = <String>::sse_decode(deserializer);
         let mut var_packetsSent = <u64>::sse_decode(deserializer);
         let mut var_pingCount = <u64>::sse_decode(deserializer);
         let mut var_rttMinUs = <u64>::sse_decode(deserializer);
@@ -305,7 +402,7 @@ impl SseDecode for crate::api::MetricsSnapshot {
         let mut var_lastError = <Option<String>>::sse_decode(deserializer);
         return crate::api::MetricsSnapshot {
             connected: var_connected,
-            fp_prefix: var_fpPrefix,
+            fp_short: var_fpShort,
             packets_sent: var_packetsSent,
             ping_count: var_pingCount,
             rtt_min_us: var_rttMinUs,
@@ -331,13 +428,29 @@ impl SseDecode for Option<String> {
     }
 }
 
+impl SseDecode for crate::api::PairedPcResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_pcName = <String>::sse_decode(deserializer);
+        let mut var_pcFpHex = <String>::sse_decode(deserializer);
+        let mut var_pcFpShort = <String>::sse_decode(deserializer);
+        let mut var_lastAddr = <String>::sse_decode(deserializer);
+        return crate::api::PairedPcResult {
+            pc_name: var_pcName,
+            pc_fp_hex: var_pcFpHex,
+            pc_fp_short: var_pcFpShort,
+            last_addr: var_lastAddr,
+        };
+    }
+}
+
 impl SseDecode for crate::api::SessionInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_fpPrefix = <String>::sse_decode(deserializer);
+        let mut var_fpShort = <String>::sse_decode(deserializer);
         let mut var_serverAddr = <String>::sse_decode(deserializer);
         return crate::api::SessionInfo {
-            fp_prefix: var_fpPrefix,
+            fp_short: var_fpShort,
             server_addr: var_serverAddr,
         };
     }
@@ -378,7 +491,8 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        1 => wire__crate__api__connect_experiment_impl(port, ptr, rust_vec_len, data_len),
+        1 => wire__crate__api__connect_paired_impl(port, ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__pair_from_qr_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -391,11 +505,13 @@ fn pde_ffi_dispatcher_sync_impl(
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        2 => wire__crate__api__disconnect_experiment_impl(ptr, rust_vec_len, data_len),
-        3 => wire__crate__api__get_metrics_impl(ptr, rust_vec_len, data_len),
-        4 => wire__crate__api__send_mouse_button_impl(ptr, rust_vec_len, data_len),
-        5 => wire__crate__api__send_pointer_end_impl(ptr, rust_vec_len, data_len),
-        6 => wire__crate__api__send_pointer_move_impl(ptr, rust_vec_len, data_len),
+        2 => wire__crate__api__disconnect_session_impl(ptr, rust_vec_len, data_len),
+        3 => wire__crate__api__generate_phone_identity_impl(ptr, rust_vec_len, data_len),
+        4 => wire__crate__api__get_metrics_impl(ptr, rust_vec_len, data_len),
+        5 => wire__crate__api__get_pairing_sas_code_impl(ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__send_mouse_button_impl(ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__send_pointer_end_impl(ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__send_pointer_move_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -407,7 +523,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::MetricsSnapshot {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.connected.into_into_dart().into_dart(),
-            self.fp_prefix.into_into_dart().into_dart(),
+            self.fp_short.into_into_dart().into_dart(),
             self.packets_sent.into_into_dart().into_dart(),
             self.ping_count.into_into_dart().into_dart(),
             self.rtt_min_us.into_into_dart().into_dart(),
@@ -431,10 +547,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::MetricsSnapshot>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::PairedPcResult {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.pc_name.into_into_dart().into_dart(),
+            self.pc_fp_hex.into_into_dart().into_dart(),
+            self.pc_fp_short.into_into_dart().into_dart(),
+            self.last_addr.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::PairedPcResult {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::PairedPcResult> for crate::api::PairedPcResult {
+    fn into_into_dart(self) -> crate::api::PairedPcResult {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::SessionInfo {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.fp_prefix.into_into_dart().into_dart(),
+            self.fp_short.into_into_dart().into_dart(),
             self.server_addr.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -489,7 +623,7 @@ impl SseEncode for crate::api::MetricsSnapshot {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.connected, serializer);
-        <String>::sse_encode(self.fp_prefix, serializer);
+        <String>::sse_encode(self.fp_short, serializer);
         <u64>::sse_encode(self.packets_sent, serializer);
         <u64>::sse_encode(self.ping_count, serializer);
         <u64>::sse_encode(self.rtt_min_us, serializer);
@@ -513,10 +647,20 @@ impl SseEncode for Option<String> {
     }
 }
 
+impl SseEncode for crate::api::PairedPcResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.pc_name, serializer);
+        <String>::sse_encode(self.pc_fp_hex, serializer);
+        <String>::sse_encode(self.pc_fp_short, serializer);
+        <String>::sse_encode(self.last_addr, serializer);
+    }
+}
+
 impl SseEncode for crate::api::SessionInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.fp_prefix, serializer);
+        <String>::sse_encode(self.fp_short, serializer);
         <String>::sse_encode(self.server_addr, serializer);
     }
 }

@@ -7,20 +7,41 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `client_slot`, `runtime`
+// These functions are ignored because they are not marked as `pub`: `client_slot`, `runtime`, `sas_slot`
 
-/// Connect to the PC experiment server at `ip:port` using the 8-char code.
-Future<SessionInfo> connectExperiment({
+/// Generate a fresh persistent phone TLS identity blob (encrypted on Android
+/// using `AndroidKeyStore` AES-256-GCM before saving).
+String generatePhoneIdentity({required String deviceName}) =>
+    RustLib.instance.api.crateApiGeneratePhoneIdentity(deviceName: deviceName);
+
+/// Poll the 6-digit matching verification code while awaiting PC approval.
+String? getPairingSasCode() => RustLib.instance.api.crateApiGetPairingSasCode();
+
+/// Scan-and-pair with a PC using the scanned QR JSON payload and this phone's
+/// stored identity blob. Transitions straight into an active session if approved.
+Future<PairedPcResult> pairFromQr({
+  required String identityBlob,
+  required String phoneName,
+  required String qrJson,
+}) => RustLib.instance.api.crateApiPairFromQr(
+  identityBlob: identityBlob,
+  phoneName: phoneName,
+  qrJson: qrJson,
+);
+
+/// Reconnect to a previously paired PC without any QR code or token.
+Future<SessionInfo> connectPaired({
+  required String identityBlob,
+  required String pcFpHex,
   required String addr,
-  required String secretCode,
-}) => RustLib.instance.api.crateApiConnectExperiment(
+}) => RustLib.instance.api.crateApiConnectPaired(
+  identityBlob: identityBlob,
+  pcFpHex: pcFpHex,
   addr: addr,
-  secretCode: secretCode,
 );
 
 /// Disconnect from the PC immediately.
-void disconnectExperiment() =>
-    RustLib.instance.api.crateApiDisconnectExperiment();
+void disconnectSession() => RustLib.instance.api.crateApiDisconnectSession();
 
 /// Send a running-total pointer movement datagram immediately (non-blocking).
 void sendPointerMove({
@@ -57,7 +78,7 @@ MetricsSnapshot getMetrics() => RustLib.instance.api.crateApiGetMetrics();
 
 class MetricsSnapshot {
   final bool connected;
-  final String fpPrefix;
+  final String fpShort;
   final int packetsSent;
   final int pingCount;
   final int rttMinUs;
@@ -71,7 +92,7 @@ class MetricsSnapshot {
 
   const MetricsSnapshot({
     required this.connected,
-    required this.fpPrefix,
+    required this.fpShort,
     required this.packetsSent,
     required this.pingCount,
     required this.rttMinUs,
@@ -87,7 +108,7 @@ class MetricsSnapshot {
   @override
   int get hashCode =>
       connected.hashCode ^
-      fpPrefix.hashCode ^
+      fpShort.hashCode ^
       packetsSent.hashCode ^
       pingCount.hashCode ^
       rttMinUs.hashCode ^
@@ -105,7 +126,7 @@ class MetricsSnapshot {
       other is MetricsSnapshot &&
           runtimeType == other.runtimeType &&
           connected == other.connected &&
-          fpPrefix == other.fpPrefix &&
+          fpShort == other.fpShort &&
           packetsSent == other.packetsSent &&
           pingCount == other.pingCount &&
           rttMinUs == other.rttMinUs &&
@@ -118,20 +139,51 @@ class MetricsSnapshot {
           lastError == other.lastError;
 }
 
-class SessionInfo {
-  final String fpPrefix;
-  final String serverAddr;
+class PairedPcResult {
+  final String pcName;
+  final String pcFpHex;
+  final String pcFpShort;
+  final String lastAddr;
 
-  const SessionInfo({required this.fpPrefix, required this.serverAddr});
+  const PairedPcResult({
+    required this.pcName,
+    required this.pcFpHex,
+    required this.pcFpShort,
+    required this.lastAddr,
+  });
 
   @override
-  int get hashCode => fpPrefix.hashCode ^ serverAddr.hashCode;
+  int get hashCode =>
+      pcName.hashCode ^
+      pcFpHex.hashCode ^
+      pcFpShort.hashCode ^
+      lastAddr.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PairedPcResult &&
+          runtimeType == other.runtimeType &&
+          pcName == other.pcName &&
+          pcFpHex == other.pcFpHex &&
+          pcFpShort == other.pcFpShort &&
+          lastAddr == other.lastAddr;
+}
+
+class SessionInfo {
+  final String fpShort;
+  final String serverAddr;
+
+  const SessionInfo({required this.fpShort, required this.serverAddr});
+
+  @override
+  int get hashCode => fpShort.hashCode ^ serverAddr.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is SessionInfo &&
           runtimeType == other.runtimeType &&
-          fpPrefix == other.fpPrefix &&
+          fpShort == other.fpShort &&
           serverAddr == other.serverAddr;
 }

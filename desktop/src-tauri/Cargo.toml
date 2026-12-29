@@ -13,3 +13,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+serde = { workspace = true }
+tokio = { workspace = true }
+touch-deck-input = { path = "../../crates/input" }
+touch-deck-net = { path = "../../crates/net" }
+windows = { workspace = true }

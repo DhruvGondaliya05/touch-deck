@@ -1,0 +1,1475 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Touch Deck — 6 Curated Themes (Milestone 3 · Round 1)</title>
+  <style>
+    @font-face {
+      font-family: "Albert Sans";
+      font-style: normal;
+      font-weight: 400 700;
+      font-display: swap;
+      src: url("../assets/fonts/albert-sans-latin.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Hanken Grotesk";
+      font-style: normal;
+      font-weight: 400 700;
+      font-display: swap;
+      src: url("../assets/fonts/hanken-grotesk-latin.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Newsreader";
+      font-style: normal;
+      font-weight: 500 700;
+      font-display: swap;
+      src: url("../assets/fonts/newsreader-latin.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Onest";
+      font-style: normal;
+      font-weight: 400 700;
+      font-display: swap;
+      src: url("../assets/fonts/onest-latin.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Bricolage Grotesque";
+      font-style: normal;
+      font-weight: 500 700;
+      font-display: swap;
+      src: url("../assets/fonts/bricolage-grotesque-latin.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Archivo";
+      font-style: normal;
+      font-weight: 400 700;
+      font-display: swap;
+      src: url("../assets/fonts/archivo-latin.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Sora";
+      font-style: normal;
+      font-weight: 400 700;
+      font-display: swap;
+      src: url("../assets/fonts/sora-latin.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "JetBrains Mono";
+      font-style: normal;
+      font-weight: 500 600;
+      font-display: swap;
+      src: url("../assets/fonts/jetbrains-mono-latin.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "IBM Plex Mono";
+      font-style: normal;
+      font-weight: 500;
+      font-display: swap;
+      src: url("../assets/fonts/ibm-plex-mono-500-latin.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "IBM Plex Mono";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("../assets/fonts/ibm-plex-mono-600-latin.woff2") format("woff2");
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    :root {
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --dur: 140ms;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: "Albert Sans", "Segoe UI", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      background: #090a0c;
+      color: #f0f1f4;
+      padding: 24px 28px 40px;
+      min-height: 100vh;
+    }
+    html[data-theme="light"] body {
+      background: #e1e1dc;
+      color: #14161a;
+    }
+
+    ::selection { background: #5b9dff; color: #071224; }
+
+    /* Minimal studio header */
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 24px;
+      max-width: 1500px;
+      margin: 0 auto 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+    }
+    html[data-theme="light"] .topbar {
+      border-bottom-color: rgba(20, 22, 26, 0.12);
+    }
+    .topbar h1 {
+      margin: 0;
+      font-family: "Albert Sans", sans-serif;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.1;
+    }
+    .topbar p {
+      margin: 5px 0 0;
+      font-size: 13.5px;
+      color: #9fa3ad;
+    }
+    html[data-theme="light"] .topbar p {
+      color: #4d5058;
+    }
+
+    .theme-toggle {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      gap: 2px;
+      flex-shrink: 0;
+    }
+    html[data-theme="light"] .theme-toggle {
+      background: rgba(0, 0, 0, 0.06);
+      border-color: rgba(0, 0, 0, 0.10);
+    }
+    .theme-toggle button {
+      border: 0;
+      background: transparent;
+      color: inherit;
+      padding: 7px 18px;
+      border-radius: 999px;
+      font-family: "Albert Sans", sans-serif;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+    }
+    .theme-toggle button.active {
+      background: #f4f5f7;
+      color: #0e1014;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+    }
+    html[data-theme="light"] .theme-toggle button.active {
+      background: #14161a;
+      color: #ffffff;
+    }
+
+    /* 3×2 curated theme gallery */
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 24px;
+      max-width: 1500px;
+      margin: 0 auto;
+    }
+    @media (max-width: 1180px) {
+      .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 760px) {
+      .gallery { grid-template-columns: 1fr; }
+    }
+
+    .chassis {
+      position: relative;
+      background-color: var(--bg);
+      color: var(--ink);
+      font-family: var(--body-font);
+      border-radius: var(--shell-r);
+      padding: 24px 22px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      box-shadow: var(--shell-shadow);
+      overflow: hidden;
+    }
+
+    /* Subtle anodized / ceramic matte grain */
+    .chassis::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: var(--grain-op);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.9'/%3E%3C/svg%3E");
+      mix-blend-mode: overlay;
+    }
+    .chassis > * { position: relative; z-index: 1; }
+
+    /* =====================================================================
+       1 · FIELD STUDIO (DEFAULT) — Titanium & Silver · Precision Cobalt
+       ===================================================================== */
+    .dir-field {
+      --bg: #14181f;
+      --well: #0d1015;
+      --key: #202631;
+      --key-hover: #28303e;
+      --hairline: rgba(210, 224, 245, 0.10);
+      --hairline-strong: rgba(210, 224, 245, 0.18);
+      --ink: #eef3fa;
+      --muted: #98a6bb;
+      --signal: #5b9dff;
+      --signal-ink: #071224;
+      --signal-text: #85b7ff;
+      --ok: #46d497;
+      --danger: #f57a7e;
+      --display-font: "Albert Sans", sans-serif;
+      --body-font: "Albert Sans", sans-serif;
+      --mono-font: "IBM Plex Mono", monospace;
+      --shell-r: 22px;
+      --r: 14px;
+      --btn-r: 999px;
+      --grain-op: 0.04;
+      --shell-shadow: inset 0 1px 0 rgba(220, 232, 255, 0.09), 0 0 0 1px rgba(91, 157, 255, 0.28), 0 24px 48px -28px rgba(0, 0, 0, 0.85);
+      --key-shadow: inset 0 1px 0 rgba(230, 240, 255, 0.11), 0 2px 5px rgba(4, 8, 16, 0.44);
+      --well-shadow: inset 0 2px 10px rgba(3, 6, 12, 0.70), 0 1px 0 rgba(220, 232, 255, 0.05);
+      --dot-color: rgba(145, 180, 235, 0.18);
+    }
+    html[data-theme="light"] .dir-field {
+      --bg: #eaeef3;
+      --well: #dce2ea;
+      --key: #fafbfd;
+      --key-hover: #ffffff;
+      --hairline: rgba(15, 28, 48, 0.09);
+      --hairline-strong: rgba(15, 28, 48, 0.17);
+      --ink: #0f1826;
+      --muted: #4b5c74;
+      --signal: #1455d1;
+      --signal-ink: #ffffff;
+      --signal-text: #1048b5;
+      --ok: #0e7047;
+      --danger: #b4222b;
+      --grain-op: 0.025;
+      --shell-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 0 0 1px rgba(20, 85, 209, 0.28), 0 20px 40px -26px rgba(18, 32, 54, 0.24);
+      --key-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 1px 2px rgba(15, 28, 48, 0.08), 0 4px 10px -6px rgba(15, 28, 48, 0.14);
+      --well-shadow: inset 0 2px 6px rgba(15, 28, 48, 0.13), 0 1px 0 rgba(255, 255, 255, 0.8);
+      --dot-color: rgba(20, 56, 120, 0.17);
+    }
+
+    /* =====================================================================
+       2 · MONOLITH — Obsidian & Alabaster · Leica Vermilion
+       ===================================================================== */
+    .dir-monolith {
+      --bg: #121316;
+      --well: #0b0c0e;
+      --key: #1f2126;
+      --key-hover: #272a30;
+      --hairline: rgba(255, 255, 255, 0.09);
+      --hairline-strong: rgba(255, 255, 255, 0.16);
+      --ink: #f4f4f6;
+      --muted: #9c9ea7;
+      --signal: #f24822;
+      --signal-ink: #110b09;
+      --signal-text: #ff7959;
+      --ok: #46d18a;
+      --danger: #f67272;
+      --display-font: "Hanken Grotesk", sans-serif;
+      --body-font: "Hanken Grotesk", sans-serif;
+      --mono-font: "JetBrains Mono", monospace;
+      --shell-r: 18px;
+      --r: 10px;
+      --btn-r: 8px;
+      --grain-op: 0.045;
+      --shell-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 24px 48px -28px rgba(0, 0, 0, 0.85);
+      --key-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 2px 4px rgba(0, 0, 0, 0.42);
+      --well-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.04);
+    }
+    html[data-theme="light"] .dir-monolith {
+      --bg: #f3f2ee;
+      --well: #e5e3dd;
+      --key: #ffffff;
+      --key-hover: #fbfaf8;
+      --hairline: rgba(20, 22, 26, 0.09);
+      --hairline-strong: rgba(20, 22, 26, 0.16);
+      --ink: #141518;
+      --muted: #555760;
+      --signal: #c7300e;
+      --signal-ink: #ffffff;
+      --signal-text: #b22809;
+      --ok: #117545;
+      --danger: #b42228;
+      --grain-op: 0.03;
+      --shell-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 20px 40px -26px rgba(32, 30, 26, 0.24);
+      --key-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 1px 2px rgba(20, 18, 15, 0.08), 0 4px 10px -6px rgba(20, 18, 15, 0.14);
+      --well-shadow: inset 0 2px 6px rgba(24, 22, 18, 0.12), 0 1px 0 rgba(255, 255, 255, 0.75);
+    }
+
+    /* =====================================================================
+       3 · ATELIER STONE — Mineral Charcoal & Museum Porcelain · Signal Jade
+       ===================================================================== */
+    .dir-atelier {
+      --bg: #131615;
+      --well: #0c0f0e;
+      --key: #1f2523;
+      --key-hover: #272f2c;
+      --hairline: rgba(220, 232, 226, 0.09);
+      --hairline-strong: rgba(220, 232, 226, 0.16);
+      --ink: #f1f3f1;
+      --muted: #9ba8a2;
+      --signal: #4fd198;
+      --signal-ink: #071911;
+      --signal-text: #72e0af;
+      --ok: #5be0a4;
+      --danger: #f58078;
+      --display-font: "Newsreader", Georgia, serif;
+      --body-font: "Onest", sans-serif;
+      --mono-font: "JetBrains Mono", monospace;
+      --shell-r: 26px;
+      --r: 16px;
+      --btn-r: 999px;
+      --grain-op: 0.04;
+      --shell-shadow: inset 0 1px 0 rgba(230, 244, 236, 0.07), 0 24px 48px -28px rgba(0, 0, 0, 0.85);
+      --key-shadow: inset 0 1px 0 rgba(235, 248, 240, 0.09), 0 2px 5px rgba(0, 0, 0, 0.38);
+      --well-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.62), 0 1px 0 rgba(230, 244, 236, 0.04);
+    }
+    html[data-theme="light"] .dir-atelier {
+      --bg: #f5f4f0;
+      --well: #e7e5de;
+      --key: #ffffff;
+      --key-hover: #fdfdfb;
+      --hairline: rgba(24, 32, 28, 0.08);
+      --hairline-strong: rgba(24, 32, 28, 0.15);
+      --ink: #161d1a;
+      --muted: #4f5b55;
+      --signal: #116d47;
+      --signal-ink: #ffffff;
+      --signal-text: #0d5c3b;
+      --ok: #116d47;
+      --danger: #aa2720;
+      --grain-op: 0.028;
+      --shell-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 20px 40px -26px rgba(24, 30, 26, 0.22);
+      --key-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 1px 2px rgba(24, 30, 26, 0.06), 0 5px 12px -6px rgba(24, 30, 26, 0.12);
+      --well-shadow: inset 0 2px 6px rgba(24, 30, 26, 0.10), 0 1px 0 rgba(255, 255, 255, 0.8);
+    }
+
+    /* =====================================================================
+       4 · AMBER CONSOLE — Warm Graphite & Soft Cream · Analog Amber
+       ===================================================================== */
+    .dir-amber {
+      --bg: #171512;
+      --well: #0f0e0c;
+      --key: #25211c;
+      --key-hover: #2f2a23;
+      --hairline: rgba(242, 224, 194, 0.09);
+      --hairline-strong: rgba(242, 224, 194, 0.17);
+      --ink: #f6f0e6;
+      --muted: #afa393;
+      --signal: #f0a52e;
+      --signal-ink: #1a1206;
+      --signal-text: #f7be5e;
+      --ok: #65d48f;
+      --danger: #f57e76;
+      --display-font: "Bricolage Grotesque", sans-serif;
+      --body-font: "Bricolage Grotesque", sans-serif;
+      --mono-font: "IBM Plex Mono", monospace;
+      --shell-r: 16px;
+      --r: 8px;
+      --btn-r: 8px;
+      --grain-op: 0.048;
+      --shell-shadow: inset 0 1px 0 rgba(255, 232, 192, 0.08), 0 24px 48px -28px rgba(0, 0, 0, 0.88);
+      --key-shadow: inset 0 1px 0 rgba(255, 236, 204, 0.10), 0 3px 0 rgba(0, 0, 0, 0.52);
+      --well-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.68), 0 1px 0 rgba(255, 232, 192, 0.04);
+    }
+    html[data-theme="light"] .dir-amber {
+      --bg: #f4efe6;
+      --well: #e6dfd2;
+      --key: #fffcf6;
+      --key-hover: #ffffff;
+      --hairline: rgba(54, 42, 24, 0.10);
+      --hairline-strong: rgba(54, 42, 24, 0.18);
+      --ink: #1f1911;
+      --muted: #5c503e;
+      --signal: #9c5f00;
+      --signal-ink: #ffffff;
+      --signal-text: #855000;
+      --ok: #177040;
+      --danger: #ac261d;
+      --grain-op: 0.032;
+      --shell-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 20px 40px -26px rgba(58, 42, 20, 0.24);
+      --key-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 2px 0 rgba(78, 58, 28, 0.18);
+      --well-shadow: inset 0 2px 6px rgba(54, 40, 20, 0.12), 0 1px 0 rgba(255, 255, 255, 0.8);
+    }
+
+    /* =====================================================================
+       5 · COPPER WORKSHOP — Bronze-Charcoal & Warm Sandstone · Brushed Copper
+       ===================================================================== */
+    .dir-copper {
+      --bg: #171311;
+      --well: #100c0a;
+      --key: #27201c;
+      --key-hover: #322823;
+      --hairline: rgba(240, 210, 190, 0.09);
+      --hairline-strong: rgba(240, 210, 190, 0.18);
+      --ink: #f6ede6;
+      --muted: #b5a094;
+      --signal: #e38659;
+      --signal-ink: #1c0d07;
+      --signal-text: #f2a47e;
+      --ok: #66d196;
+      --danger: #f5807a;
+      --display-font: "Archivo", sans-serif;
+      --body-font: "Archivo", sans-serif;
+      --mono-font: "JetBrains Mono", monospace;
+      --shell-r: 14px;
+      --r: 11px;
+      --btn-r: 10px;
+      --grain-op: 0.05;
+      --shell-shadow: inset 0 1px 0 rgba(255, 218, 194, 0.08), 0 24px 48px -28px rgba(0, 0, 0, 0.88);
+      --key-shadow: inset 0 1px 0 rgba(255, 222, 198, 0.11), 0 2px 4px rgba(0, 0, 0, 0.48);
+      --well-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.68), 0 1px 0 rgba(255, 218, 194, 0.04);
+    }
+    html[data-theme="light"] .dir-copper {
+      --bg: #f1e9e0;
+      --well: #e3d8cb;
+      --key: #fdfaf6;
+      --key-hover: #ffffff;
+      --hairline: rgba(62, 38, 24, 0.10);
+      --hairline-strong: rgba(62, 38, 24, 0.19);
+      --ink: #221712;
+      --muted: #5d483d;
+      --signal: #a34219;
+      --signal-ink: #ffffff;
+      --signal-text: #8e3612;
+      --ok: #186f42;
+      --danger: #a8251e;
+      --grain-op: 0.032;
+      --shell-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 20px 40px -26px rgba(68, 40, 22, 0.24);
+      --key-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 1px 2px rgba(62, 38, 24, 0.10), 0 4px 10px -6px rgba(62, 38, 24, 0.15);
+      --well-shadow: inset 0 2px 6px rgba(62, 38, 24, 0.13), 0 1px 0 rgba(255, 255, 255, 0.78);
+    }
+
+    /* =====================================================================
+       6 · ULTRAVIOLET LAB — Slate-Plum & Cool Pearl · Muted Iris Violet
+       ===================================================================== */
+    .dir-uv {
+      --bg: #14131d;
+      --well: #0d0c14;
+      --key: #211f2e;
+      --key-hover: #2b283b;
+      --hairline: rgba(214, 206, 248, 0.10);
+      --hairline-strong: rgba(214, 206, 248, 0.18);
+      --ink: #f1effa;
+      --muted: #a39db9;
+      --signal: #a994ff;
+      --signal-ink: #130c29;
+      --signal-text: #c2b3ff;
+      --ok: #5cdba2;
+      --danger: #f58292;
+      --display-font: "Sora", sans-serif;
+      --body-font: "Sora", sans-serif;
+      --mono-font: "JetBrains Mono", monospace;
+      --shell-r: 20px;
+      --r: 13px;
+      --btn-r: 12px;
+      --grain-op: 0.042;
+      --shell-shadow: inset 0 1px 0 rgba(226, 218, 255, 0.09), 0 24px 48px -28px rgba(0, 0, 0, 0.88);
+      --key-shadow: inset 0 1px 0 rgba(230, 224, 255, 0.11), 0 2px 5px rgba(6, 4, 14, 0.46);
+      --well-shadow: inset 0 2px 10px rgba(4, 3, 10, 0.70), 0 1px 0 rgba(226, 218, 255, 0.04);
+    }
+    html[data-theme="light"] .dir-uv {
+      --bg: #efedf6;
+      --well: #e1dceb;
+      --key: #fcfbff;
+      --key-hover: #ffffff;
+      --hairline: rgba(40, 28, 82, 0.09);
+      --hairline-strong: rgba(40, 28, 82, 0.17);
+      --ink: #191529;
+      --muted: #534c6e;
+      --signal: #5a3ec8;
+      --signal-ink: #ffffff;
+      --signal-text: #4c31b3;
+      --ok: #126f48;
+      --danger: #ae2342;
+      --grain-op: 0.026;
+      --shell-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 20px 40px -26px rgba(40, 28, 82, 0.24);
+      --key-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 1px 2px rgba(40, 28, 82, 0.08), 0 4px 10px -6px rgba(40, 28, 82, 0.14);
+      --well-shadow: inset 0 2px 6px rgba(40, 28, 82, 0.12), 0 1px 0 rgba(255, 255, 255, 0.8);
+    }
+
+    /* Typography helpers */
+    .mono {
+      font-family: var(--mono-font);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Direction header */
+    .dir-head {
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--hairline);
+    }
+    .dir-title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .dir-head h2 {
+      margin: 0;
+      font-family: var(--display-font);
+      font-size: 25px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.08;
+    }
+    .dir-atelier .dir-head h2 { font-size: 27px; font-weight: 600; letter-spacing: -0.02em; }
+    .dir-uv .dir-head h2 { font-size: 23px; font-weight: 600; }
+    .tag-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .dir-tag {
+      font-family: var(--mono-font);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--signal-text);
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+    .default-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--signal);
+      color: var(--signal-ink);
+      font-family: var(--mono-font);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+    .dir-desc {
+      margin: 7px 0 0;
+      font-size: 12.5px;
+      line-height: 1.46;
+      color: var(--muted);
+      min-height: 38px;
+    }
+
+    /* Sections */
+    .sec { display: flex; flex-direction: column; gap: 9px; }
+    .sec-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    .sec-head strong { color: var(--ink); font-weight: 600; }
+
+    /* PC status */
+    .pc-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--display-font);
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+    .dir-atelier .brand { font-size: 17.5px; font-weight: 600; }
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--well);
+      box-shadow: var(--well-shadow);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .link-rail {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      padding: 1px 0;
+    }
+    .link-rail strong { color: var(--ink); font-weight: 600; }
+    .link-rail i {
+      flex: 1;
+      height: 1.5px;
+      background: var(--hairline-strong);
+      position: relative;
+    }
+    .link-rail i::after {
+      content: "";
+      position: absolute;
+      inset: 0 28% 0 0;
+      background: var(--signal);
+      border-radius: 99px;
+    }
+
+    .allow-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: var(--r);
+      background: var(--well);
+      box-shadow: var(--well-shadow);
+    }
+    .allow-label { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+    .sas {
+      font-size: 21px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      color: var(--ink);
+      line-height: 1.1;
+    }
+    .dev-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding-top: 9px;
+      border-top: 1px solid var(--hairline);
+      font-size: 12.5px;
+    }
+    .dev-fp { color: var(--muted); font-size: 12px; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 36px;
+      padding: 0 15px;
+      border-radius: var(--btn-r);
+      border: 0;
+      font-family: var(--body-font);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform var(--dur) var(--ease), opacity var(--dur) var(--ease);
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-signal {
+      background: var(--signal);
+      color: var(--signal-ink);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 3px 10px -4px rgba(0, 0, 0, 0.45);
+    }
+    .btn-signal:hover { opacity: 0.92; }
+    .btn-ghost {
+      background: transparent;
+      color: var(--danger);
+      border: 1px solid var(--danger);
+      min-height: 32px;
+      padding: 0 12px;
+      font-size: 12px;
+    }
+    .btn-ghost:hover { opacity: 0.82; }
+
+    /* Recessed Trackpad with 6 distinct tactile motifs */
+    .pad-well {
+      position: relative;
+      height: 124px;
+      padding: 18px 20px;
+      border-radius: var(--r);
+      background-color: var(--well);
+      box-shadow: var(--well-shadow);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      color: var(--muted);
+      font-size: 12px;
+      overflow: hidden;
+    }
+    .pad-well strong { font-size: 13px; font-weight: 600; color: var(--ink); }
+
+    /* 1 · Field Studio: precision dot matrix */
+    .dir-field .pad-well {
+      background-image: radial-gradient(var(--dot-color) 1.1px, transparent 1.1px);
+      background-size: 16px 16px;
+      background-position: center;
+    }
+    /* 2 · Monolith: corner brackets */
+    .corner { position: absolute; width: 11px; height: 11px; border: 0 solid var(--hairline-strong); }
+    .corner.tl { top: 11px; left: 11px; border-top-width: 1.5px; border-left-width: 1.5px; }
+    .corner.tr { top: 11px; right: 11px; border-top-width: 1.5px; border-right-width: 1.5px; }
+    .corner.bl { bottom: 11px; left: 11px; border-bottom-width: 1.5px; border-left-width: 1.5px; }
+    .corner.br { bottom: 11px; right: 11px; border-bottom-width: 1.5px; border-right-width: 1.5px; }
+    /* 3 · Atelier Stone: concentric ripple */
+    .pad-ripple {
+      position: absolute;
+      width: 104px; height: 104px; border-radius: 50%;
+      border: 1px solid var(--hairline-strong); pointer-events: none;
+    }
+    .pad-ripple.inner { width: 58px; height: 58px; border-color: var(--hairline); }
+    /* 4 · Amber Console: whisper-fine console horizontal ruling */
+    .dir-amber .pad-well {
+      background-image: repeating-linear-gradient(
+        180deg,
+        transparent 0 11px,
+        var(--hairline) 11px 12px
+      );
+    }
+    /* 5 · Copper Workshop: central drafting reticle ticks */
+    .pad-reticle {
+      position: absolute;
+      inset: 14px 18px;
+      pointer-events: none;
+      opacity: 0.72;
+    }
+    /* 6 · Ultraviolet Lab: subtle chamfered diagonal guide marks */
+    .dir-uv .pad-well {
+      background-image:
+        linear-gradient(135deg, var(--hairline-strong) 1px, transparent 1px),
+        linear-gradient(315deg, var(--hairline-strong) 1px, transparent 1px);
+      background-size: 16px 16px;
+      background-repeat: no-repeat;
+      background-position: 10px 10px, calc(100% - 10px) calc(100% - 10px);
+    }
+
+    /* Keys */
+    .mod-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+    .key {
+      min-height: 46px;
+      padding: 8px 9px;
+      border-radius: var(--r);
+      border: 0;
+      background: var(--key);
+      box-shadow: var(--key-shadow);
+      color: var(--ink);
+      font-family: var(--body-font);
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      cursor: pointer;
+      transition: transform var(--dur) var(--ease), background var(--dur) var(--ease), color var(--dur) var(--ease);
+    }
+    .key:hover { background: var(--key-hover); }
+    .key:active { transform: translateY(1px); }
+    .key .k-sub { font-family: var(--mono-font); font-size: 11px; font-weight: 500; color: var(--muted); }
+    .key.active {
+      background: var(--signal);
+      color: var(--signal-ink);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 3px 10px -4px rgba(0, 0, 0, 0.45);
+    }
+    .key.active .k-sub { color: var(--signal-ink); opacity: 0.86; }
+    .dir-field .mod-row .key { border-radius: 999px; min-height: 44px; }
+
+    /* Landscape Deck Slice */
+    .deck-row { display: grid; grid-template-columns: 1.24fr 0.88fr 72px; gap: 8px; align-items: stretch; }
+    .deck-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .dial-well, .fader-well {
+      background: var(--well);
+      box-shadow: var(--well-shadow);
+      border-radius: var(--r);
+      padding: 10px 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .ctrl-name { font-size: 11.5px; font-weight: 500; color: var(--muted); }
+    .ctrl-read { font-size: 12px; font-weight: 600; color: var(--ink); }
+
+    .fader-slot {
+      position: relative;
+      width: 6px; height: 54px; border-radius: 999px;
+      background: var(--bg);
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+    }
+    html[data-theme="light"] .fader-slot { box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.16); }
+    .fader-fill {
+      position: absolute; bottom: 0; left: 0; right: 0; height: 64%;
+      border-radius: 999px; background: var(--signal);
+    }
+    .fader-cap {
+      position: absolute; left: -10px; right: -10px; bottom: 58%;
+      height: 12px; border-radius: var(--btn-r);
+      background: var(--key); box-shadow: var(--key-shadow);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .fader-cap::after {
+      content: ""; width: 12px; height: 2px; border-radius: 99px;
+      background: var(--ink); opacity: 0.72;
+    }
+
+    /* Footer swatches + subtle hardware signature */
+    .foot {
+      padding-top: 12px;
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+    .sw {
+      display: flex; flex-direction: column; gap: 4px; align-items: center;
+      font-size: 11px; font-weight: 500; color: var(--muted);
+    }
+    .sw i {
+      display: block; width: 100%; height: 16px; border-radius: 4px;
+      border: 1px solid var(--hairline-strong);
+    }
+    .sw-bg i { background: var(--bg); }
+    .sw-well i { background: var(--well); }
+    .sw-key i { background: var(--key); }
+    .sw-sig i { background: var(--signal); border-color: transparent; }
+    .sw-ok i { background: var(--ok); border-color: transparent; }
+
+    .grille { height: 5px; }
+    .dir-field .grille {
+      opacity: 0.30;
+      background-image: linear-gradient(90deg, var(--muted) 2px, transparent 2px);
+      background-size: 10px 2px; background-repeat: repeat-x; background-position: center;
+    }
+    .dir-monolith .grille {
+      opacity: 0.45;
+      background-image: radial-gradient(var(--muted) 0.9px, transparent 0.9px);
+      background-size: 6px 6px;
+    }
+    .dir-atelier .grille { height: 1px; background: var(--hairline); align-self: stretch; margin: 2px 0; }
+    .dir-amber .grille {
+      opacity: 0.42;
+      background-image: linear-gradient(90deg, var(--signal) 0 18%, var(--hairline-strong) 18% 100%);
+      height: 2px; margin: 2px 0; border-radius: 99px;
+    }
+    .dir-copper .grille {
+      opacity: 0.38;
+      background-image: repeating-linear-gradient(90deg, var(--muted) 0 1px, transparent 1px 5px);
+      height: 4px;
+    }
+    .dir-uv .grille {
+      height: 2px; margin: 2px 0;
+      background: linear-gradient(90deg, transparent, var(--signal), transparent);
+      opacity: 0.52;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Touch Deck — 6 Curated Themes</h1>
+      <p>Identical layout &amp; touch-target footprint across all 6 themes so muscle memory never breaks. <strong>Field Studio</strong> is the default; click any key or switch Dark / Light.</p>
+    </div>
+    <div class="theme-toggle" role="group" aria-label="Theme">
+      <button id="btn-dark" class="active" onclick="setTheme('dark')">Dark</button>
+      <button id="btn-light" onclick="setTheme('light')">Light</button>
+    </div>
+  </header>
+
+  <main class="gallery">
+    <!-- ==================== 1 · FIELD STUDIO (DEFAULT) ==================== -->
+    <section class="chassis dir-field">
+      <div class="dir-head">
+        <div class="dir-title-row">
+          <h2>Field Studio</h2>
+          <span class="tag-group">
+            <span class="default-pill">DEFAULT</span>
+            <span class="dir-tag">1 · COBALT</span>
+          </span>
+        </div>
+        <p class="dir-desc">Titanium &amp; brushed silver-chalk. Stadium pills, dot-matrix pad, live link rail, and Cobalt encoder dial.</p>
+      </div>
+
+      <div class="sec">
+        <div class="pc-header">
+          <span class="brand">
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+              <circle cx="9" cy="9" r="7" stroke="var(--ink)" stroke-width="1.6" />
+              <circle cx="9" cy="9" r="2.6" fill="var(--signal)" />
+            </svg>
+            Touch Deck
+          </span>
+          <span class="status-chip">
+            <svg width="7" height="7" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3.5" fill="var(--ok)" /></svg>
+            Live · <span class="mono">8.1 ms</span>
+          </span>
+        </div>
+        <div class="link-rail mono"><strong>PC</strong><i></i><span>5 GHz</span><i></i><strong>Blender</strong></div>
+        <div class="allow-row">
+          <div><div class="allow-label">Allow “Pixel 9”?</div><div class="sas mono">482 917</div></div>
+          <button class="btn btn-signal" type="button">Allow</button>
+        </div>
+        <div class="dev-row">
+          <span>Pixel 9 · <span class="mono dev-fp">5C19-6199</span></span>
+          <button class="btn btn-ghost" type="button">Remove</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span><strong>Studio-PC</strong> · Blender</span><span class="mono" style="color:var(--ok)">8.1 ms</span></div>
+        <div class="pad-well"><strong>Surface</strong><span>Slide to move · Two fingers scroll</span></div>
+        <div class="mod-row">
+          <button class="key active" type="button" onclick="this.classList.toggle('active')">Ctrl</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Shift</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Alt</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Win</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span><strong>Sculpt Deck</strong> · Landscape slice</span><span class="mono">48 dp+</span></div>
+        <div class="deck-row">
+          <div class="deck-keys">
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Extrude<span class="k-sub">E</span></button>
+            <button class="key active" type="button" onclick="this.classList.toggle('active')">Grab<span class="k-sub">G</span></button>
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Bevel<span class="k-sub">Ctrl+B</span></button>
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Undo<span class="k-sub">Ctrl+Z</span></button>
+          </div>
+          <div class="dial-well">
+            <svg width="60" height="60" viewBox="0 0 68 68" aria-hidden="true">
+              <circle cx="34" cy="34" r="26" fill="none" stroke="var(--hairline-strong)" stroke-width="4" />
+              <path d="M 15.6 52.4 A 26 26 0 1 1 54 17" fill="none" stroke="var(--signal)" stroke-width="4" stroke-linecap="round" />
+              <circle cx="34" cy="34" r="16" fill="var(--key)" stroke="var(--hairline-strong)" stroke-width="1" />
+              <circle cx="43" cy="25" r="2.2" fill="var(--signal)" />
+            </svg>
+            <span class="ctrl-name">Brush</span>
+            <span class="ctrl-read mono">42 px</span>
+          </div>
+          <div class="fader-well">
+            <span class="ctrl-name">Str</span>
+            <div class="fader-slot"><div class="fader-fill"></div><div class="fader-cap"></div></div>
+            <span class="ctrl-read mono">64%</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="foot">
+        <div class="swatches">
+          <div class="sw sw-bg"><i></i>Titanium</div>
+          <div class="sw sw-well"><i></i>Well</div>
+          <div class="sw sw-key"><i></i>Key</div>
+          <div class="sw sw-sig"><i></i>Cobalt</div>
+          <div class="sw sw-ok"><i></i>Live</div>
+        </div>
+        <div class="grille" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 2 · MONOLITH ==================== -->
+    <section class="chassis dir-monolith">
+      <div class="dir-head">
+        <div class="dir-title-row">
+          <h2>Monolith</h2>
+          <span class="dir-tag">2 · VERMILION</span>
+        </div>
+        <p class="dir-desc">Obsidian &amp; alabaster milled finish. Crisp squircles, corner brackets, and a 36-tick camera aperture dial.</p>
+      </div>
+
+      <div class="sec">
+        <div class="pc-header">
+          <span class="brand">
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+              <rect x="2" y="2" width="14" height="14" rx="4" stroke="var(--ink)" stroke-width="1.6" />
+              <circle cx="9" cy="9" r="3" fill="var(--signal)" />
+            </svg>
+            Touch Deck
+          </span>
+          <span class="status-chip">
+            <svg width="7" height="7" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3.5" fill="var(--ok)" /></svg>
+            Live · <span class="mono">8.1 ms</span>
+          </span>
+        </div>
+        <div class="link-rail mono" style="visibility:hidden" aria-hidden="true"><strong>PC</strong><i></i><span>5 GHz</span><i></i><strong>Blender</strong></div>
+        <div class="allow-row">
+          <div><div class="allow-label">Allow “Pixel 9”?</div><div class="sas mono">482 917</div></div>
+          <button class="btn btn-signal" type="button">Allow</button>
+        </div>
+        <div class="dev-row">
+          <span>Pixel 9 · <span class="mono dev-fp">5C19-6199</span></span>
+          <button class="btn btn-ghost" type="button">Remove</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span><strong>Studio-PC</strong> · Blender</span><span class="mono" style="color:var(--ok)">8.1 ms</span></div>
+        <div class="pad-well">
+          <span class="corner tl"></span><span class="corner tr"></span>
+          <span class="corner bl"></span><span class="corner br"></span>
+          <strong>Trackpad</strong><span>Slide to move · Two fingers scroll</span>
+        </div>
+        <div class="mod-row">
+          <button class="key active" type="button" onclick="this.classList.toggle('active')">Ctrl</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Shift</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Alt</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Win</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span><strong>Sculpt Deck</strong> · Landscape slice</span><span class="mono">48 dp+</span></div>
+        <div class="deck-row">
+          <div class="deck-keys">
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Extrude<span class="k-sub">E</span></button>
+            <button class="key active" type="button" onclick="this.classList.toggle('active')">Grab<span class="k-sub">G</span></button>
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Bevel<span class="k-sub">Ctrl+B</span></button>
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Undo<span class="k-sub">Ctrl+Z</span></button>
+          </div>
+          <div class="dial-well">
+            <svg width="60" height="60" viewBox="0 0 68 68" class="js-dial-aperture" aria-hidden="true">
+              <circle cx="34" cy="34" r="21" fill="var(--key)" stroke="var(--hairline-strong)" stroke-width="1" />
+              <line x1="34" y1="34" x2="46" y2="21" stroke="var(--signal)" stroke-width="2.4" stroke-linecap="round" />
+              <circle cx="34" cy="34" r="3" fill="var(--ink)" />
+            </svg>
+            <span class="ctrl-name">Brush</span>
+            <span class="ctrl-read mono">42 px</span>
+          </div>
+          <div class="fader-well">
+            <span class="ctrl-name">Str</span>
+            <div class="fader-slot"><div class="fader-fill"></div><div class="fader-cap"></div></div>
+            <span class="ctrl-read mono">64%</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="foot">
+        <div class="swatches">
+          <div class="sw sw-bg"><i></i>Chassis</div>
+          <div class="sw sw-well"><i></i>Well</div>
+          <div class="sw sw-key"><i></i>Key</div>
+          <div class="sw sw-sig"><i></i>Signal</div>
+          <div class="sw sw-ok"><i></i>Live</div>
+        </div>
+        <div class="grille" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 3 · ATELIER STONE ==================== -->
+    <section class="chassis dir-atelier">
+      <div class="dir-head">
+        <div class="dir-title-row">
+          <h2>Atelier Stone</h2>
+          <span class="dir-tag">3 · JADE</span>
+        </div>
+        <p class="dir-desc">Mineral charcoal &amp; museum porcelain. Editorial Newsreader titles, soft tiles, ripple pad, and jade detent dial.</p>
+      </div>
+
+      <div class="sec">
+        <div class="pc-header">
+          <span class="brand">
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+              <circle cx="9" cy="9" r="6.5" stroke="var(--ink)" stroke-width="1.3" />
+              <circle cx="9" cy="9" r="2.5" fill="var(--signal)" />
+            </svg>
+            Touch Deck
+          </span>
+          <span class="status-chip">
+            <svg width="7" height="7" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3.5" fill="var(--ok)" /></svg>
+            Live · <span class="mono">8.1 ms</span>
+          </span>
+        </div>
+        <div class="link-rail mono" style="visibility:hidden" aria-hidden="true"><strong>PC</strong><i></i><span>5 GHz</span><i></i><strong>Blender</strong></div>
+        <div class="allow-row">
+          <div><div class="allow-label">Allow “Pixel 9”?</div><div class="sas mono">482 917</div></div>
+          <button class="btn btn-signal" type="button">Allow</button>
+        </div>
+        <div class="dev-row">
+          <span>Pixel 9 · <span class="mono dev-fp">5C19-6199</span></span>
+          <button class="btn btn-ghost" type="button">Remove</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span><strong>Studio-PC</strong> · Blender</span><span class="mono" style="color:var(--ok)">8.1 ms</span></div>
+        <div class="pad-well">
+          <span class="pad-ripple" aria-hidden="true"></span>
+          <span class="pad-ripple inner" aria-hidden="true"></span>
+          <strong>Touch Pad</strong><span>Slide to move · Two fingers scroll</span>
+        </div>
+        <div class="mod-row">
+          <button class="key active" type="button" onclick="this.classList.toggle('active')">Ctrl</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Shift</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Alt</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Win</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span><strong>Sculpt Deck</strong> · Landscape slice</span><span class="mono">48 dp+</span></div>
+        <div class="deck-row">
+          <div class="deck-keys">
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Extrude<span class="k-sub">E</span></button>
+            <button class="key active" type="button" onclick="this.classList.toggle('active')">Grab<span class="k-sub">G</span></button>
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Bevel<span class="k-sub">Ctrl+B</span></button>
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Undo<span class="k-sub">Ctrl+Z</span></button>
+          </div>
+          <div class="dial-well">
+            <svg width="60" height="60" viewBox="0 0 68 68" aria-hidden="true">
+              <circle cx="34" cy="34" r="27" fill="none" stroke="var(--hairline-strong)" stroke-width="1" />
+              <circle cx="34" cy="34" r="21" fill="var(--key)" stroke="var(--hairline)" stroke-width="1" />
+              <circle cx="46" cy="22" r="4" fill="var(--signal)" />
+              <circle cx="34" cy="34" r="4" fill="var(--well)" />
+            </svg>
+            <span class="ctrl-name">Brush</span>
+            <span class="ctrl-read mono">42 px</span>
+          </div>
+          <div class="fader-well">
+            <span class="ctrl-name">Str</span>
+            <div class="fader-slot"><div class="fader-fill"></div><div class="fader-cap"></div></div>
+            <span class="ctrl-read mono">64%</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="foot">
+        <div class="swatches">
+          <div class="sw sw-bg"><i></i>Stone</div>
+          <div class="sw sw-well"><i></i>Well</div>
+          <div class="sw sw-key"><i></i>Tile</div>
+          <div class="sw sw-sig"><i></i>Jade</div>
+          <div class="sw sw-ok"><i></i>Live</div>
+        </div>
+        <div class="grille" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 4 · AMBER CONSOLE ==================== -->
+    <section class="chassis dir-amber">
+      <div class="dir-head">
+        <div class="dir-title-row">
+          <h2>Amber Console</h2>
+          <span class="dir-tag">4 · AMBER</span>
+        </div>
+        <p class="dir-desc">Warm graphite &amp; soft cream. Stepped synth keys, ruled studio pad, Bricolage Grotesque type, and VU-tick dial.</p>
+      </div>
+
+      <div class="sec">
+        <div class="pc-header">
+          <span class="brand">
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+              <rect x="2" y="4" width="14" height="10" rx="2" stroke="var(--ink)" stroke-width="1.6" />
+              <line x1="6" y1="9" x2="12" y2="9" stroke="var(--signal)" stroke-width="2" stroke-linecap="round" />
+            </svg>
+            Touch Deck
+          </span>
+          <span class="status-chip">
+            <svg width="7" height="7" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3.5" fill="var(--ok)" /></svg>
+            Live · <span class="mono">8.1 ms</span>
+          </span>
+        </div>
+        <div class="allow-row">
+          <div><div class="allow-label">Allow “Pixel 9”?</div><div class="sas mono">482 917</div></div>
+          <button class="btn btn-signal" type="button">Allow</button>
+        </div>
+        <div class="dev-row">
+          <span>Pixel 9 · <span class="mono dev-fp">5C19-6199</span></span>
+          <button class="btn btn-ghost" type="button">Remove</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span><strong>Studio-PC</strong> · Blender</span><span class="mono" style="color:var(--ok)">8.1 ms</span></div>
+        <div class="pad-well"><strong>Console Pad</strong><span>Slide to move · Two fingers scroll</span></div>
+        <div class="mod-row">
+          <button class="key active" type="button" onclick="this.classList.toggle('active')">Ctrl</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Shift</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Alt</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Win</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span><strong>Sculpt Deck</strong> · Landscape slice</span><span class="mono">48 dp+</span></div>
+        <div class="deck-row">
+          <div class="deck-keys">
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Extrude<span class="k-sub">E</span></button>
+            <button class="key active" type="button" onclick="this.classList.toggle('active')">Grab<span class="k-sub">G</span></button>
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Bevel<span class="k-sub">Ctrl+B</span></button>
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Undo<span class="k-sub">Ctrl+Z</span></button>
+          </div>
+          <div class="dial-well">
+            <svg width="60" height="60" viewBox="0 0 68 68" class="js-dial-vu" aria-hidden="true">
+              <circle cx="34" cy="34" r="19" fill="var(--key)" stroke="var(--hairline-strong)" stroke-width="1.2" />
+              <line x1="34" y1="34" x2="46" y2="22" stroke="var(--signal)" stroke-width="2.5" stroke-linecap="round" />
+              <circle cx="34" cy="34" r="2.8" fill="var(--ink)" />
+            </svg>
+            <span class="ctrl-name">Brush</span>
+            <span class="ctrl-read mono">42 px</span>
+          </div>
+          <div class="fader-well">
+            <span class="ctrl-name">Str</span>
+            <div class="fader-slot"><div class="fader-fill"></div><div class="fader-cap"></div></div>
+            <span class="ctrl-read mono">64%</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="foot">
+        <div class="swatches">
+          <div class="sw sw-bg"><i></i>Graphite</div>
+          <div class="sw sw-well"><i></i>Well</div>
+          <div class="sw sw-key"><i></i>Key</div>
+          <div class="sw sw-sig"><i></i>Amber</div>
+          <div class="sw sw-ok"><i></i>Live</div>
+        </div>
+        <div class="grille" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 5 · COPPER WORKSHOP ==================== -->
+    <section class="chassis dir-copper">
+      <div class="dir-head">
+        <div class="dir-title-row">
+          <h2>Copper Workshop</h2>
+          <span class="dir-tag">5 · COPPER</span>
+        </div>
+        <p class="dir-desc">Bronze-espresso &amp; warm sandstone. Precision Archivo grotesk, reticle pad, and knurled caliper copper dial.</p>
+      </div>
+
+      <div class="sec">
+        <div class="pc-header">
+          <span class="brand">
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+              <polygon points="9,2 15.5,5.8 15.5,12.2 9,16 2.5,12.2 2.5,5.8" stroke="var(--ink)" stroke-width="1.5" fill="none" />
+              <circle cx="9" cy="9" r="2.2" fill="var(--signal)" />
+            </svg>
+            Touch Deck
+          </span>
+          <span class="status-chip">
+            <svg width="7" height="7" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3.5" fill="var(--ok)" /></svg>
+            Live · <span class="mono">8.1 ms</span>
+          </span>
+        </div>
+        <div class="allow-row">
+          <div><div class="allow-label">Allow “Pixel 9”?</div><div class="sas mono">482 917</div></div>
+          <button class="btn btn-signal" type="button">Allow</button>
+        </div>
+        <div class="dev-row">
+          <span>Pixel 9 · <span class="mono dev-fp">5C19-6199</span></span>
+          <button class="btn btn-ghost" type="button">Remove</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span><strong>Studio-PC</strong> · Blender</span><span class="mono" style="color:var(--ok)">8.1 ms</span></div>
+        <div class="pad-well">
+          <svg class="pad-reticle" viewBox="0 0 280 96" preserveAspectRatio="none" aria-hidden="true">
+            <line x1="0" y1="48" x2="24" y2="48" stroke="var(--hairline-strong)" stroke-width="1.2" />
+            <line x1="256" y1="48" x2="280" y2="48" stroke="var(--hairline-strong)" stroke-width="1.2" />
+            <line x1="140" y1="0" x2="140" y2="14" stroke="var(--hairline-strong)" stroke-width="1.2" />
+            <line x1="140" y1="82" x2="140" y2="96" stroke="var(--hairline-strong)" stroke-width="1.2" />
+          </svg>
+          <strong>Drafting Pad</strong><span>Slide to move · Two fingers scroll</span>
+        </div>
+        <div class="mod-row">
+          <button class="key active" type="button" onclick="this.classList.toggle('active')">Ctrl</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Shift</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Alt</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Win</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span><strong>Sculpt Deck</strong> · Landscape slice</span><span class="mono">48 dp+</span></div>
+        <div class="deck-row">
+          <div class="deck-keys">
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Extrude<span class="k-sub">E</span></button>
+            <button class="key active" type="button" onclick="this.classList.toggle('active')">Grab<span class="k-sub">G</span></button>
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Bevel<span class="k-sub">Ctrl+B</span></button>
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Undo<span class="k-sub">Ctrl+Z</span></button>
+          </div>
+          <div class="dial-well">
+            <svg width="60" height="60" viewBox="0 0 68 68" aria-hidden="true">
+              <circle cx="34" cy="34" r="27" fill="none" stroke="var(--hairline-strong)" stroke-width="2" stroke-dasharray="2.4 2.4" />
+              <circle cx="34" cy="34" r="21" fill="var(--key)" stroke="var(--hairline-strong)" stroke-width="1.2" />
+              <line x1="34" y1="15" x2="34" y2="23" stroke="var(--signal)" stroke-width="3" stroke-linecap="round" transform="rotate(42 34 34)" />
+              <circle cx="34" cy="34" r="5" fill="var(--well)" stroke="var(--hairline-strong)" stroke-width="1" />
+            </svg>
+            <span class="ctrl-name">Brush</span>
+            <span class="ctrl-read mono">42 px</span>
+          </div>
+          <div class="fader-well">
+            <span class="ctrl-name">Str</span>
+            <div class="fader-slot"><div class="fader-fill"></div><div class="fader-cap"></div></div>
+            <span class="ctrl-read mono">64%</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="foot">
+        <div class="swatches">
+          <div class="sw sw-bg"><i></i>Bronze</div>
+          <div class="sw sw-well"><i></i>Well</div>
+          <div class="sw sw-key"><i></i>Key</div>
+          <div class="sw sw-sig"><i></i>Copper</div>
+          <div class="sw sw-ok"><i></i>Live</div>
+        </div>
+        <div class="grille" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 6 · ULTRAVIOLET LAB ==================== -->
+    <section class="chassis dir-uv">
+      <div class="dir-head">
+        <div class="dir-title-row">
+          <h2>Ultraviolet Lab</h2>
+          <span class="dir-tag">6 · IRIS</span>
+        </div>
+        <p class="dir-desc">Slate-plum &amp; cool pearl. Crisp Sora geometric type, chamfered pad corners, and dual-orbit phase dial.</p>
+      </div>
+
+      <div class="sec">
+        <div class="pc-header">
+          <span class="brand">
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+              <circle cx="7.5" cy="9" r="5" stroke="var(--ink)" stroke-width="1.4" />
+              <circle cx="11.5" cy="9" r="3.4" stroke="var(--signal)" stroke-width="1.5" />
+            </svg>
+            Touch Deck
+          </span>
+          <span class="status-chip">
+            <svg width="7" height="7" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3.5" fill="var(--ok)" /></svg>
+            Live · <span class="mono">8.1 ms</span>
+          </span>
+        </div>
+        <div class="allow-row">
+          <div><div class="allow-label">Allow “Pixel 9”?</div><div class="sas mono">482 917</div></div>
+          <button class="btn btn-signal" type="button">Allow</button>
+        </div>
+        <div class="dev-row">
+          <span>Pixel 9 · <span class="mono dev-fp">5C19-6199</span></span>
+          <button class="btn btn-ghost" type="button">Remove</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span><strong>Studio-PC</strong> · Blender</span><span class="mono" style="color:var(--ok)">8.1 ms</span></div>
+        <div class="pad-well"><strong>Canvas Pad</strong><span>Slide to move · Two fingers scroll</span></div>
+        <div class="mod-row">
+          <button class="key active" type="button" onclick="this.classList.toggle('active')">Ctrl</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Shift</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Alt</button>
+          <button class="key" type="button" onclick="this.classList.toggle('active')">Win</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span><strong>Sculpt Deck</strong> · Landscape slice</span><span class="mono">48 dp+</span></div>
+        <div class="deck-row">
+          <div class="deck-keys">
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Extrude<span class="k-sub">E</span></button>
+            <button class="key active" type="button" onclick="this.classList.toggle('active')">Grab<span class="k-sub">G</span></button>
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Bevel<span class="k-sub">Ctrl+B</span></button>
+            <button class="key" type="button" onclick="this.classList.toggle('active')">Undo<span class="k-sub">Ctrl+Z</span></button>
+          </div>
+          <div class="dial-well">
+            <svg width="60" height="60" viewBox="0 0 68 68" aria-hidden="true">
+              <circle cx="34" cy="34" r="27" fill="none" stroke="var(--hairline-strong)" stroke-width="1.2" />
+              <circle cx="34" cy="34" r="19" fill="none" stroke="var(--signal)" stroke-opacity="0.45" stroke-width="1.4" stroke-dasharray="18 6" />
+              <circle cx="34" cy="34" r="11" fill="var(--key)" stroke="var(--hairline-strong)" stroke-width="1" />
+              <circle cx="53" cy="15" r="3.6" fill="var(--signal)" />
+            </svg>
+            <span class="ctrl-name">Brush</span>
+            <span class="ctrl-read mono">42 px</span>
+          </div>
+          <div class="fader-well">
+            <span class="ctrl-name">Str</span>
+            <div class="fader-slot"><div class="fader-fill"></div><div class="fader-cap"></div></div>
+            <span class="ctrl-read mono">64%</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="foot">
+        <div class="swatches">
+          <div class="sw sw-bg"><i></i>Plum</div>
+          <div class="sw sw-well"><i></i>Well</div>
+          <div class="sw sw-key"><i></i>Key</div>
+          <div class="sw sw-sig"><i></i>Iris</div>
+          <div class="sw sw-ok"><i></i>Live</div>
+        </div>
+        <div class="grille" aria-hidden="true"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    function setTheme(mode) {
+      document.documentElement.setAttribute("data-theme", mode);
+      document.getElementById("btn-dark").classList.toggle("active", mode === "dark");
+      document.getElementById("btn-light").classList.toggle("active", mode === "light");
+    }
+
+    const svgNS = "http://www.w3.org/2000/svg";
+
+    // Monolith: precision 36-tick radial aperture scale
+    const dialAperture = document.querySelector(".js-dial-aperture");
+    if (dialAperture) {
+      const g = document.createElementNS(svgNS, "g");
+      for (let i = 0; i < 36; i++) {
+        const angle = (i * 10 - 90) * Math.PI / 180;
+        const major = i % 9 === 0;
+        const r1 = major ? 25 : 27;
+        const r2 = 30.5;
+        const line = document.createElementNS(svgNS, "line");
+        line.setAttribute("x1", (34 + r1 * Math.cos(angle)).toFixed(2));
+        line.setAttribute("y1", (34 + r1 * Math.sin(angle)).toFixed(2));
+        line.setAttribute("x2", (34 + r2 * Math.cos(angle)).toFixed(2));
+        line.setAttribute("y2", (34 + r2 * Math.sin(angle)).toFixed(2));
+        line.setAttribute("stroke", major ? "var(--ink)" : "var(--muted)");
+        line.setAttribute("stroke-opacity", major ? "0.75" : "0.45");
+        line.setAttribute("stroke-width", major ? "1.3" : "0.9");
+        g.appendChild(line);
+      }
+      dialAperture.insertBefore(g, dialAperture.firstChild);
+    }
+
+    // Amber Console: 270-degree analog VU arc ticks (lit amber up to ~64%)
+    const dialVu = document.querySelector(".js-dial-vu");
+    if (dialVu) {
+      const g = document.createElementNS(svgNS, "g");
+      const count = 15;
+      for (let i = 0; i < count; i++) {
+        const deg = -225 + (i / (count - 1)) * 270;
+        const rad = deg * Math.PI / 180;
+        const lit = i <= 9;
+        const line = document.createElementNS(svgNS, "line");
+        line.setAttribute("x1", (34 + 24 * Math.cos(rad)).toFixed(2));
+        line.setAttribute("y1", (34 + 24 * Math.sin(rad)).toFixed(2));
+        line.setAttribute("x2", (34 + 30 * Math.cos(rad)).toFixed(2));
+        line.setAttribute("y2", (34 + 30 * Math.sin(rad)).toFixed(2));
+        line.setAttribute("stroke", lit ? "var(--signal)" : "var(--hairline-strong)");
+        line.setAttribute("stroke-width", lit ? "2" : "1.5");
+        line.setAttribute("stroke-linecap", "round");
+        g.appendChild(line);
+      }
+      dialVu.insertBefore(g, dialVu.firstChild);
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("theme") === "light") setTheme("light");
+  </script>
+</body>
+</html>

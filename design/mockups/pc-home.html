@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en" data-theme-pack="field-studio" data-mode="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Touch Deck — PC Home &amp; Pairing (1280×800)</title>
+  <link rel="stylesheet" href="../../desktop/src/tokens.css" />
+  <link rel="stylesheet" href="shared/mockups.css" />
+  <style>
+    .home-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.38fr) 368px;
+      gap: 28px;
+      align-items: start;
+      max-width: 1120px;
+    }
+    .col-stack { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+
+    /* Incoming pairing approval banner */
+    .approve-banner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 20px;
+      padding: 18px 20px;
+      border-radius: var(--td-radius-panel);
+      background: var(--td-surface);
+      border: 1px solid var(--td-signal);
+    }
+    .approve-info { display: flex; flex-direction: column; gap: 4px; }
+    .approve-title { font-size: 14.5px; font-weight: 600; color: var(--td-text); }
+    .approve-sub { font-size: 12.5px; color: var(--td-muted); }
+    .sas-code {
+      font-family: var(--td-font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      color: var(--td-signal-text);
+      line-height: 1.1;
+      margin-top: 2px;
+    }
+    .approve-actions { display: flex; gap: 10px; flex-shrink: 0; }
+
+    /* Paired devices table (flat hairline rows — zero nested boxes) */
+    .block-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .dev-table { width: 100%; border-collapse: collapse; }
+    .dev-table th {
+      text-align: left;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--td-muted);
+      padding: 8px 10px 10px;
+      border-bottom: 1px solid var(--td-hairline);
+    }
+    .dev-table td {
+      padding: 13px 10px;
+      border-bottom: 1px solid var(--td-hairline);
+      font-size: 13.5px;
+      vertical-align: middle;
+    }
+    .dev-name { font-weight: 600; color: var(--td-text); display: block; }
+    .dev-fp { font-size: 12px; color: var(--td-muted); }
+    .row-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+    /* Connection doctor strip */
+    .doctor-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      padding: 15px 18px;
+      border-radius: var(--td-radius-panel);
+      background: var(--td-surface);
+      border: 1px solid var(--td-hairline);
+    }
+    .doctor-body { display: flex; flex-direction: column; gap: 4px; }
+    .doctor-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .doctor-detail { font-size: 12.5px; color: var(--td-muted); }
+
+    /* Add device QR panel */
+    .qr-panel {
+      padding: 20px;
+      border-radius: var(--td-radius-panel);
+      background: var(--td-surface);
+      border: 1px solid var(--td-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .qr-well {
+      background: #ffffff;
+      border-radius: var(--td-radius-control);
+      padding: 16px;
+      width: fit-content;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--td-hairline);
+    }
+    .qr-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12.5px;
+      color: var(--td-muted);
+    }
+    .qr-meta strong { color: var(--td-text); }
+
+    /* Theme picker panel (shows live PC theme switching!) */
+    .theme-panel {
+      padding: 16px 18px;
+      border-radius: var(--td-radius-panel);
+      background: var(--td-surface);
+      border: 1px solid var(--td-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .mode-seg {
+      display: inline-grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 3px;
+      border-radius: 999px;
+      background: var(--td-well);
+      box-shadow: var(--td-well-shadow);
+      gap: 2px;
+    }
+    .mode-seg button {
+      border: 0;
+      background: transparent;
+      color: var(--td-muted);
+      font-family: var(--td-font-body);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .mode-seg button.active {
+      background: var(--td-key);
+      color: var(--td-text);
+      box-shadow: var(--td-key-shadow);
+    }
+
+    .sidebar-foot {
+      margin-top: auto;
+      padding-top: 14px;
+      border-top: 1px solid var(--td-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .limit-note { font-size: 12px; color: var(--td-muted); padding: 0 6px; line-height: 1.4; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="pc-layout">
+      <aside class="pc-sidebar">
+        <a class="brand-mark" href="index.html">
+          <svg class="js-brand-svg" width="20" height="20" aria-hidden="true"></svg>
+          <span>Touch Deck</span>
+        </a>
+
+        <nav class="nav-list" aria-label="Main navigation">
+          <a class="nav-item active" href="pc-home.html">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
+            Home &amp; Pairing
+          </a>
+          <a class="nav-item" href="pc-deck-editor.html">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            Deck Editor
+          </a>
+          <button class="nav-item" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
+            Paired Devices
+          </button>
+          <button class="nav-item" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+            Settings
+          </button>
+        </nav>
+
+        <div class="sidebar-foot">
+          <button class="btn" type="button" style="width:100%; flex-direction:column; gap:2px; padding:10px 12px; min-height:52px; border-radius:var(--td-radius-control);">
+            <span>Pause all input</span>
+            <span class="mono" style="font-size:11px; font-weight:500; color:var(--td-muted);">Ctrl + Alt + Shift + P</span>
+          </button>
+          <p class="limit-note">Normal-permission mode: cannot control admin windows, UAC prompts, or the lock screen.</p>
+        </div>
+      </aside>
+
+      <div class="pc-main">
+        <header class="pc-topbar">
+          <div style="display:flex; align-items:center; gap:16px; min-width:0;">
+            <h1 class="display" style="margin:0; font-size:20px;">Studio-PC</h1>
+            <span class="pill">
+              <span class="dot dot-ok"></span>
+              Connected · Pixel 9 · <span class="mono">8.1 ms</span>
+            </span>
+          </div>
+
+          <div class="link-rail" style="width:240px;">
+            <strong>Pixel 9</strong><i></i><span>5 GHz</span><i></i><strong>Blender</strong>
+          </div>
+
+          <div style="display:flex; gap:10px; align-items:center;">
+            <button class="btn btn-outline btn-sm" type="button">Disconnect</button>
+          </div>
+        </header>
+
+        <main class="pc-content">
+          <div class="home-grid">
+            <div class="col-stack">
+              <!-- Incoming phone approval banner -->
+              <section class="approve-banner" aria-label="Incoming pairing request">
+                <div class="approve-info">
+                  <div class="approve-title">Allow “Pixel 9 Pro” to control this PC?</div>
+                  <div class="approve-sub">Check that this 6-digit code matches your phone screen before approving.</div>
+                  <div class="sas-code">482 917</div>
+                </div>
+                <div class="approve-actions">
+                  <button class="btn btn-outline" type="button">Deny</button>
+                  <button class="btn btn-signal" type="button">Allow device</button>
+                </div>
+              </section>
+
+              <!-- Paired devices table -->
+              <section>
+                <div class="block-head">
+                  <div>
+                    <h2 class="section-title">Paired devices</h2>
+                    <p class="section-sub">Removing a phone disconnects it right away and releases any held keys.</p>
+                  </div>
+                  <span class="mono" style="font-size:12px; color:var(--td-muted);">2 saved</span>
+                </div>
+                <table class="dev-table">
+                  <thead>
+                    <tr>
+                      <th>Device</th>
+                      <th>Status</th>
+                      <th>Delay</th>
+                      <th style="text-align:right;">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>
+                        <span class="dev-name">Pixel 9</span>
+                        <span class="mono dev-fp">ID 5C19-6199</span>
+                      </td>
+                      <td>
+                        <span class="pill"><span class="dot dot-ok"></span>Connected</span>
+                      </td>
+                      <td class="mono" style="color:var(--td-ok); font-weight:600;">8.1 ms</td>
+                      <td>
+                        <div class="row-actions">
+                          <button class="btn btn-outline btn-sm" type="button">Rename</button>
+                          <button class="btn btn-danger btn-sm" type="button">Remove</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>
+                        <span class="dev-name">Pixel Tablet</span>
+                        <span class="mono dev-fp">ID 9A04-228E</span>
+                      </td>
+                      <td style="color:var(--td-muted); font-size:13px;">Last seen 2 days ago</td>
+                      <td class="mono" style="color:var(--td-muted);">—</td>
+                      <td>
+                        <div class="row-actions">
+                          <button class="btn btn-outline btn-sm" type="button">Rename</button>
+                          <button class="btn btn-danger btn-sm" type="button">Remove</button>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </section>
+
+              <!-- Connection Doctor bar -->
+              <section class="doctor-strip" aria-label="Connection doctor">
+                <div class="doctor-body">
+                  <div class="doctor-title">
+                    <span class="dot dot-ok"></span>
+                    <span>Connection doctor: ready on local Wi-Fi</span>
+                  </div>
+                  <div class="doctor-detail">
+                    Listening on <span class="mono">192.168.29.150:47830</span> (UDP) · mDNS <span class="mono">_touchdeck._udp</span> active · Firewall rule allowed on local subnet.
+                  </div>
+                </div>
+                <button class="btn btn-outline btn-sm" type="button">Run check</button>
+              </section>
+            </div>
+
+            <!-- Right column: Add Device QR + Live Appearance Picker -->
+            <div class="col-stack">
+              <section class="qr-panel" aria-label="Pair a new device">
+                <div>
+                  <h2 class="section-title" style="font-size:17px;">Add a device</h2>
+                  <p class="section-sub">Single-use pairing code. Scan from the Touch Deck Android app.</p>
+                </div>
+
+                <div class="qr-well" aria-label="Pairing QR code preview">
+                  <svg width="168" height="168" viewBox="0 0 21 21" shape-rendering="crispEdges" role="img" aria-label="Sample pairing QR code">
+                    <rect width="21" height="21" fill="#ffffff"/>
+                    <path fill="#111318" d="M0 0h7v7H0zM1 1v5h5V1zM2 2h3v3H2zM14 0h7v7h-7zM15 1v5h5V1zM16 2h3v3h-3zM0 14h7v7H0zM1 15v5h5v-5zM2 16h3v3H2z"/>
+                    <path fill="#111318" d="M8 1h1v1H8zM10 1h2v1h-2zM9 2h1v2H9zM11 3h2v1h-2zM8 4h1v2H8zM10 5h2v1h-2zM1 8h2v1H1zM4 8h3v1H4zM8 8h2v2H8zM11 8h3v1h-3zM15 8h2v2h-2zM18 8h3v1h-3zM2 10h2v1H2zM5 10h1v2H5zM10 10h2v2h-2zM13 10h1v3h-1zM16 11h2v1h-2zM19 10h2v2h-2zM0 12h2v1H0zM3 12h1v1H3zM7 12h2v1H7zM11 12h1v2h-1zM14 12h2v2h-2zM18 13h2v1h-2zM8 14h2v2H8zM12 14h1v2h-1zM15 15h3v1h-3zM19 15h2v2h-2zM9 17h2v1H9zM13 17h2v2h-2zM16 18h2v2h-2zM19 19h2v2h-2zM8 19h2v2H8zM11 20h2v1h-2z"/>
+                  </svg>
+                </div>
+
+                <div class="qr-meta">
+                  <span>Expires in <strong class="mono">01:52</strong></span>
+                  <button class="btn btn-outline btn-sm" type="button">New code</button>
+                </div>
+              </section>
+
+              <section class="theme-panel" aria-label="Appearance theme picker">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                  <strong style="font-size:13.5px;">Appearance</strong>
+                  <div class="mode-seg" role="group" aria-label="Theme mode">
+                    <button type="button" data-mode-btn="dark" class="active">Dark</button>
+                    <button type="button" data-mode-btn="light">Light</button>
+                  </div>
+                </div>
+                <div class="theme-swatches">
+                  <button class="swatch-btn active" type="button" data-pack-btn="field-studio"><span class="swatch-dot" style="background:#5b9dff;"></span>Field</button>
+                  <button class="swatch-btn" type="button" data-pack-btn="monolith"><span class="swatch-dot" style="background:#f24e29;"></span>Monolith</button>
+                  <button class="swatch-btn" type="button" data-pack-btn="atelier-stone"><span class="swatch-dot" style="background:#4fd198;"></span>Atelier</button>
+                  <button class="swatch-btn" type="button" data-pack-btn="amber-console"><span class="swatch-dot" style="background:#f0a52e;"></span>Amber</button>
+                  <button class="swatch-btn" type="button" data-pack-btn="copper-workshop"><span class="swatch-dot" style="background:#e38659;"></span>Copper</button>
+                  <button class="swatch-btn" type="button" data-pack-btn="ultraviolet-lab"><span class="swatch-dot" style="background:#a994ff;"></span>Iris</button>
+                </div>
+                <p style="margin:0; font-size:12px; color:var(--td-muted);">Applies to both PC and phone. Button positions stay locked across every theme.</p>
+              </section>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+  <script src="shared/mockups.js"></script>
+</body>
+</html>

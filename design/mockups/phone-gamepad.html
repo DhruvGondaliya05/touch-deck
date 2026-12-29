@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en" data-theme-pack="field-studio" data-mode="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Touch Deck — Phone Landscape Gamepad (915×412)</title>
+  <link rel="stylesheet" href="../../desktop/src/tokens.css" />
+  <link rel="stylesheet" href="shared/mockups.css" />
+  <style>
+    .gp-shell {
+      height: 100%;
+      width: 100%;
+      padding: 14px 22px 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .gp-top {
+      display: grid;
+      grid-template-columns: 196px minmax(0, 1fr) 196px;
+      align-items: center;
+      gap: 14px;
+    }
+    .shoulder-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .sh-btn {
+      min-height: 48px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    /* Center tilt steering calibration strip */
+    .tilt-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: var(--td-well);
+      box-shadow: var(--td-well-shadow);
+      min-height: 48px;
+    }
+    .tilt-read {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .horizon-gauge {
+      position: relative;
+      width: 84px;
+      height: 6px;
+      border-radius: 99px;
+      background: var(--td-bg);
+    }
+    .horizon-gauge i {
+      position: absolute;
+      left: 50%;
+      top: -3px;
+      width: 4px;
+      height: 12px;
+      border-radius: 99px;
+      background: var(--td-signal);
+      transform: translateX(-50%);
+    }
+
+    /* Main play deck */
+    .gp-body {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 192px 1fr;
+      align-items: center;
+      gap: 16px;
+    }
+    .side-cluster {
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      gap: 14px;
+    }
+
+    /* Recessed analog thumbsticks */
+    .stick-well {
+      position: relative;
+      width: 148px;
+      height: 148px;
+      border-radius: 50%;
+      background: var(--td-well);
+      box-shadow: var(--td-well-shadow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .stick-ring {
+      position: absolute;
+      inset: 14px;
+      border-radius: 50%;
+      border: 1px dashed var(--td-border-control);
+      opacity: 0.45;
+    }
+    .stick-cap {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background: var(--td-key);
+      box-shadow: var(--td-key-shadow);
+      border: 1.5px solid var(--td-border-control);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--td-font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--td-muted);
+    }
+    .stick-cap.deflected {
+      transform: translate(-14px, -10px);
+      border-color: var(--td-signal);
+      color: var(--td-text);
+    }
+
+    /* D-Pad */
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 48px);
+      grid-template-rows: repeat(3, 48px);
+      gap: 4px;
+    }
+    .dpad-btn {
+      border: 0;
+      border-radius: var(--td-radius-control);
+      background: var(--td-key);
+      box-shadow: var(--td-key-shadow);
+      color: var(--td-text);
+      font-size: 14px;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+    }
+    .dpad-center {
+      border-radius: 50%;
+      background: var(--td-well);
+      box-shadow: var(--td-well-shadow);
+    }
+
+    /* ABXY Diamond */
+    .abxy {
+      display: grid;
+      grid-template-columns: repeat(3, 52px);
+      grid-template-rows: repeat(3, 52px);
+      gap: 6px;
+    }
+    .face-btn {
+      border: 0;
+      border-radius: 50%;
+      background: var(--td-key);
+      box-shadow: var(--td-key-shadow);
+      color: var(--td-text);
+      font-family: var(--td-font-display);
+      font-size: 18px;
+      font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      transition: transform var(--td-motion-press) var(--td-ease);
+    }
+    .face-btn:active { transform: scale(0.95); }
+    .face-btn.pressed {
+      background: var(--td-signal);
+      color: var(--td-on-signal);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 12px -4px rgba(0, 0, 0, 0.48);
+    }
+
+    /* Center system buttons */
+    .gp-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+    }
+    .sys-row { display: flex; gap: 10px; align-items: center; }
+    .sys-btn {
+      min-width: 54px;
+      min-height: 48px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--td-hairline);
+      background: var(--td-surface);
+      color: var(--td-muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .guide-btn {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 1.5px solid var(--td-border-control);
+      background: var(--td-key);
+      box-shadow: var(--td-key-shadow);
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <main class="gp-shell">
+      <header class="gp-top">
+        <div class="shoulder-pair">
+          <button class="key sh-btn" type="button">LT</button>
+          <button class="key sh-btn" type="button">LB</button>
+        </div>
+
+        <div class="tilt-strip" aria-label="Tilt steering calibration">
+          <div class="tilt-read">
+            <span class="dot dot-ok"></span>
+            <span>Tilt ON</span>
+            <span class="mono" style="color:var(--td-muted);">0.0° · DZ 4°</span>
+          </div>
+          <div class="horizon-gauge" aria-hidden="true"><i></i></div>
+          <button class="btn btn-outline btn-sm" type="button" style="min-height:34px;">Recenter</button>
+        </div>
+
+        <div class="shoulder-pair">
+          <button class="key sh-btn" type="button">RB</button>
+          <button class="key sh-btn active" type="button">RT</button>
+        </div>
+      </header>
+
+      <section class="gp-body" aria-label="Gamepad controls">
+        <!-- Left side: Left Stick + D-pad -->
+        <div class="side-cluster">
+          <div class="stick-well" aria-label="Left analog stick">
+            <span class="stick-ring" aria-hidden="true"></span>
+            <div class="stick-cap deflected">LS</div>
+          </div>
+
+          <div class="dpad" aria-label="D-pad">
+            <span></span>
+            <button class="dpad-btn" type="button" aria-label="Up">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+            </button>
+            <span></span>
+            <button class="dpad-btn" type="button" aria-label="Left">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <span class="dpad-center" aria-hidden="true"></span>
+            <button class="dpad-btn" type="button" aria-label="Right">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+            </button>
+            <span></span>
+            <button class="dpad-btn" type="button" aria-label="Down">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <span></span>
+          </div>
+        </div>
+
+        <!-- Center controls -->
+        <div class="gp-center">
+          <div class="pill">
+            <span class="dot dot-ok"></span>
+            <span class="mono">8.1 ms · Xbox 360</span>
+          </div>
+          <div class="sys-row">
+            <button class="sys-btn" type="button">View</button>
+            <a class="guide-btn" href="phone-home.html" aria-label="Back to Touch Deck home">
+              <svg class="js-brand-svg" width="24" height="24" aria-hidden="true"></svg>
+            </a>
+            <button class="sys-btn" type="button">Menu</button>
+          </div>
+          <span style="font-size:12px; color:var(--td-muted);">Rumble ready · Multitouch ON</span>
+        </div>
+
+        <!-- Right side: ABXY + Right Stick -->
+        <div class="side-cluster">
+          <div class="abxy" aria-label="Face buttons">
+            <span></span>
+            <button class="face-btn js-key-toggle" type="button">Y</button>
+            <span></span>
+            <button class="face-btn js-key-toggle" type="button">X</button>
+            <span></span>
+            <button class="face-btn js-key-toggle" type="button">B</button>
+            <span></span>
+            <button class="face-btn pressed js-key-toggle" type="button">A</button>
+            <span></span>
+          </div>
+
+          <div class="stick-well" aria-label="Right analog stick">
+            <span class="stick-ring" aria-hidden="true"></span>
+            <div class="stick-cap">RS</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="shared/mockups.js"></script>
+</body>
+</html>

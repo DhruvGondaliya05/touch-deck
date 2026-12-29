@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en" data-theme-pack="field-studio" data-mode="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Touch Deck — Phone Trackpad (412×915)</title>
+  <link rel="stylesheet" href="../../desktop/src/tokens.css" />
+  <link rel="stylesheet" href="shared/mockups.css" />
+  <style>
+    .tp-shell {
+      height: 100%;
+      width: 100%;
+      padding: 34px 16px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .tp-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-height: 48px;
+    }
+    .tp-back {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 0 10px 0 6px;
+      border-radius: 999px;
+      color: var(--td-text);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 14.5px;
+    }
+    .tp-main {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 48px;
+      gap: 10px;
+    }
+    .pad-center {
+      position: relative;
+      z-index: 2;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      text-align: center;
+      padding: 20px;
+      pointer-events: none;
+    }
+    .pad-center strong {
+      font-family: var(--td-font-display);
+      font-size: 17px;
+      font-weight: var(--td-display-weight);
+      color: var(--td-text);
+      opacity: 0.78;
+    }
+    .pad-center span {
+      font-size: 12.5px;
+      color: var(--td-muted);
+    }
+    .scroll-rail {
+      background: var(--td-well);
+      box-shadow: var(--td-well-shadow);
+      border-radius: var(--td-radius-panel);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 0;
+      color: var(--td-muted);
+    }
+    .scroll-ticks {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-evenly;
+      align-items: center;
+      width: 100%;
+      padding: 14px 0;
+    }
+    .scroll-ticks i {
+      display: block;
+      width: 14px;
+      height: 1.5px;
+      border-radius: 99px;
+      background: var(--td-border-control);
+      opacity: 0.65;
+    }
+    .click-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .click-btn {
+      min-height: 58px;
+      font-size: 13.5px;
+      color: var(--td-muted);
+    }
+    .mod-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .quick-bar {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr 1fr 1fr 1.1fr;
+      gap: 8px;
+      padding-top: 6px;
+      border-top: 1px solid var(--td-hairline);
+    }
+    .q-btn {
+      min-height: 50px;
+      padding: 0 8px;
+      border-radius: var(--td-radius-button);
+      border: 0;
+      background: var(--td-surface);
+      color: var(--td-text);
+      font-family: var(--td-font-body);
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .q-btn:hover { background: var(--td-key); }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <main class="tp-shell">
+      <header class="tp-top">
+        <a class="tp-back" href="phone-home.html">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          <span>Studio-PC</span>
+        </a>
+
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="pill" style="min-height:34px;">
+            <span class="dot dot-ok"></span>
+            <span class="mono">8.1 ms</span>
+          </span>
+          <button class="btn btn-outline" type="button" style="min-height:48px; min-width:48px; padding:0 12px;" aria-label="Pause input">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="tp-main">
+        <div class="pad-surface" role="application" aria-label="Trackpad surface">
+          <div class="pad-motif js-pad-motif" aria-hidden="true"></div>
+          <div class="pad-center">
+            <strong>Trackpad</strong>
+            <span>One finger moves · Tap clicks<br/>Two fingers scroll or right-click · Pinch zooms</span>
+          </div>
+        </div>
+
+        <div class="scroll-rail" aria-label="Scroll rail">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+          <div class="scroll-ticks" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </div>
+      </div>
+
+      <div class="click-row">
+        <button class="key click-btn" type="button">Left click</button>
+        <button class="key click-btn" type="button">Right click</button>
+      </div>
+
+      <div class="mod-row" role="group" aria-label="Modifier keys">
+        <button class="key mod-btn active js-key-toggle" type="button">Ctrl</button>
+        <button class="key mod-btn js-key-toggle" type="button">Shift</button>
+        <button class="key mod-btn js-key-toggle" type="button">Alt</button>
+        <button class="key mod-btn js-key-toggle" type="button">Win</button>
+      </div>
+
+      <nav class="quick-bar" aria-label="Quick actions">
+        <button class="q-btn" type="button" aria-label="Open keyboard">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h8"/></svg>
+          <span>Keys</span>
+        </button>
+        <button class="q-btn" type="button" aria-label="Volume down">Vol −</button>
+        <button class="q-btn" type="button" aria-label="Mute">Mute</button>
+        <button class="q-btn" type="button" aria-label="Volume up">Vol +</button>
+        <a class="q-btn" href="phone-deck.html" style="color:var(--td-signal-text);">Decks</a>
+      </nav>
+    </main>
+  </div>
+  <script src="shared/mockups.js"></script>
+</body>
+</html>

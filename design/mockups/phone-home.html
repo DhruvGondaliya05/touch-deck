@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en" data-theme-pack="field-studio" data-mode="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Touch Deck — Phone Home (412×915)</title>
+  <link rel="stylesheet" href="../../desktop/src/tokens.css" />
+  <link rel="stylesheet" href="shared/mockups.css" />
+  <style>
+    .phone-page {
+      height: 100%;
+      width: 100%;
+      padding: 36px 20px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      overflow: auto;
+    }
+    .p-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .theme-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 40px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--td-border-control);
+      background: var(--td-surface);
+      color: var(--td-text);
+      font-family: var(--td-font-body);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pc-hero {
+      padding: 20px;
+      border-radius: var(--td-radius-panel);
+      background: var(--td-surface);
+      border: 1px solid var(--td-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .pc-hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .pc-name {
+      margin: 0;
+      font-family: var(--td-font-display);
+      font-size: 26px;
+      font-weight: var(--td-display-weight);
+      letter-spacing: -0.025em;
+      line-height: 1.1;
+    }
+    .pc-meta { margin: 4px 0 0; font-size: 13px; color: var(--td-muted); }
+    .rtt-readout {
+      text-align: right;
+      font-family: var(--td-font-mono);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .rtt-val { font-size: 20px; font-weight: 600; color: var(--td-ok); line-height: 1.1; }
+    .rtt-lbl { font-size: 12px; color: var(--td-muted); }
+
+    .mode-list { display: flex; flex-direction: column; gap: 10px; }
+    .mode-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-height: 68px;
+      padding: 12px 16px;
+      border-radius: var(--td-radius-control);
+      background: var(--td-key);
+      box-shadow: var(--td-key-shadow);
+      color: var(--td-text);
+      text-decoration: none;
+      border: 0;
+      width: 100%;
+      cursor: pointer;
+      transition: transform var(--td-motion-press) var(--td-ease), background var(--td-motion-transition) var(--td-ease);
+    }
+    .mode-row:active { transform: translateY(1px); }
+    .mode-icon {
+      width: 40px; height: 40px;
+      border-radius: var(--td-radius-button);
+      background: var(--td-well);
+      box-shadow: var(--td-well-shadow);
+      display: flex; align-items: center; justify-content: center;
+      color: var(--td-signal-text);
+      flex-shrink: 0;
+    }
+    .mode-text { display: flex; flex-direction: column; gap: 2px; text-align: left; }
+    .mode-text strong { font-size: 15px; font-weight: 600; }
+    .mode-text span { font-size: 12.5px; color: var(--td-muted); }
+    .mode-chev { margin-left: auto; color: var(--td-muted); }
+
+    .doctor-box {
+      padding: 14px 16px;
+      border-radius: var(--td-radius-panel);
+      background: var(--td-well);
+      box-shadow: var(--td-well-shadow);
+      border: 1px solid var(--td-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .doctor-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--td-warn);
+    }
+    .doctor-copy { font-size: 12.5px; color: var(--td-muted); line-height: 1.45; }
+
+    .bottom-pair {
+      margin-top: auto;
+      display: flex;
+      justify-content: center;
+      padding-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <main class="phone-page">
+      <header class="p-top">
+        <a class="brand-mark" href="index.html" style="padding:0;">
+          <svg class="js-brand-svg" width="20" height="20" aria-hidden="true"></svg>
+          <span>Touch Deck</span>
+        </a>
+        <button class="theme-chip" type="button" id="phone-theme-btn">
+          <span class="dot dot-signal"></span>
+          <span>Themes</span>
+        </button>
+      </header>
+
+      <section class="pc-hero" aria-label="Paired PC">
+        <div class="pc-hero-top">
+          <div>
+            <h1 class="pc-name">Studio-PC</h1>
+            <p class="pc-meta">Found on 5 GHz Wi-Fi · <span class="mono">_touchdeck._udp</span></p>
+          </div>
+          <div class="rtt-readout">
+            <div class="rtt-val">8.1 ms</div>
+            <div class="rtt-lbl">median</div>
+          </div>
+        </div>
+
+        <div class="link-rail">
+          <strong>Phone</strong><i></i><span>Local Wi-Fi</span><i></i><strong>PC</strong>
+        </div>
+
+        <a class="btn btn-signal btn-touch" href="phone-trackpad.html" style="width:100%; text-decoration:none; font-size:15px;">
+          Connect to Studio-PC
+        </a>
+      </section>
+
+      <section class="mode-list" aria-label="Controller modes">
+        <a class="mode-row" href="phone-trackpad.html">
+          <span class="mode-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="12" y1="15" x2="12" y2="20"/></svg>
+          </span>
+          <span class="mode-text">
+            <strong>Trackpad &amp; Keyboard</strong>
+            <span>Move, scroll, pinch, Unicode typing &amp; media</span>
+          </span>
+          <svg class="mode-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+        </a>
+
+        <a class="mode-row" href="phone-deck.html">
+          <span class="mode-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><circle cx="17" cy="17" r="4"/></svg>
+          </span>
+          <span class="mode-text">
+            <strong>Custom Decks</strong>
+            <span>Landscape · Blender Edit auto-ready</span>
+          </span>
+          <svg class="mode-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+        </a>
+
+        <a class="mode-row" href="phone-gamepad.html">
+          <span class="mode-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="6"/><path d="M6 12h4M8 10v4"/><circle cx="15.5" cy="11" r="1"/><circle cx="18" cy="13" r="1"/></svg>
+          </span>
+          <span class="mode-text">
+            <strong>Gamepad &amp; Tilt Steering</strong>
+            <span>Xbox 360 layout with rotation sensor</span>
+          </span>
+          <svg class="mode-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+        </a>
+      </section>
+
+      <section class="doctor-box" aria-label="Connection doctor note">
+        <div class="doctor-head">
+          <span class="dot dot-warn"></span>
+          <span>Firewall tip for Public Wi-Fi</span>
+        </div>
+        <div class="doctor-copy">
+          Windows blocks local connections on “Public” networks by default. If connecting times out, run Connection Doctor on your PC to allow UDP <span class="mono">47830</span> on your home Wi-Fi.
+        </div>
+      </section>
+
+      <div class="bottom-pair">
+        <button class="btn btn-outline btn-touch" type="button" style="width:100%;">
+          Pair a different PC with QR
+        </button>
+      </div>
+    </main>
+  </div>
+  <script src="shared/mockups.js"></script>
+</body>
+</html>

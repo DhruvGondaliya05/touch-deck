@@ -84,6 +84,26 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(null)
                 }
+                "savePref" -> {
+                    val key = call.argument<String>("key")
+                    val value = call.argument<String>("value")
+                    if (key.isNullOrBlank() || value == null) {
+                        result.error("ARG", "Missing key or value", null)
+                    } else {
+                        val prefs = getSharedPreferences("touch_deck_prefs", Context.MODE_PRIVATE)
+                        prefs.edit().putString(key, value).apply()
+                        result.success(null)
+                    }
+                }
+                "loadPref" -> {
+                    val key = call.argument<String>("key")
+                    if (key.isNullOrBlank()) {
+                        result.error("ARG", "Missing key", null)
+                    } else {
+                        val prefs = getSharedPreferences("touch_deck_prefs", Context.MODE_PRIVATE)
+                        result.success(prefs.getString(key, null))
+                    }
+                }
                 "startMdnsDiscovery" -> {
                     startMdns()
                     result.success(null)

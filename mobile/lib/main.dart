@@ -3,10 +3,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'design/tokens.dart';
 import 'pairing_store.dart';
 import 'qr_scanner_screen.dart';
+import 'settings_store.dart';
 import 'src/rust/api.dart' as rust;
 import 'src/rust/frb_generated.dart';
+import 'ui/brand_mark.dart';
+import 'ui/sheets.dart';
+import 'ui/trackpad_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,26 +24,63 @@ Future<void> main() async {
   runApp(TouchDeckApp(initError: initError));
 }
 
-class TouchDeckApp extends StatelessWidget {
+class TouchDeckApp extends StatefulWidget {
   const TouchDeckApp({super.key, this.initError});
 
   final String? initError;
+
+  @override
+  State<TouchDeckApp> createState() => _TouchDeckAppState();
+}
+
+class _TouchDeckAppState extends State<TouchDeckApp> {
+  final _settingsStore = SettingsStore();
+  TouchDeckSettings _settings = const TouchDeckSettings();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    final loaded = await _settingsStore.load();
+    if (mounted) setState(() => _settings = loaded);
+  }
+
+  void _updateSettings(TouchDeckSettings next) {
+    setState(() => _settings = next);
+    _settingsStore.save(next);
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Touch Deck',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData.dark(useMaterial3: true),
-      home: TouchDeckHome(initError: initError),
+      theme: TouchDeckTheme.light(id: _settings.themeId),
+      darkTheme: TouchDeckTheme.dark(id: _settings.themeId),
+      themeMode: _settings.themeMode,
+      home: TouchDeckHome(
+        initError: widget.initError,
+        settings: _settings,
+        onSettingsChanged: _updateSettings,
+      ),
     );
   }
 }
 
 class TouchDeckHome extends StatefulWidget {
-  const TouchDeckHome({super.key, this.initError});
+  const TouchDeckHome({
+    super.key,
+    this.initError,
+    required this.settings,
+    required this.onSettingsChanged,
+  });
 
   final String? initError;
+  final TouchDeckSettings settings;
+  final ValueChanged<TouchDeckSettings> onSettingsChanged;
 
   @override
   State<TouchDeckHome> createState() => _TouchDeckHomeState();
@@ -62,26 +104,18 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   String? _mdnsAddr;
   String? _sasCode;
   String? _error;
-  double _sensitivity = 1.5;
 
-  // Active gesture running-total state.
-  int _epoch = 1;
-  int _seq = 0;
-  double _accumX = 0;
-  double _accumY = 0;
-  int _lastSentDx = 0;
-  int _lastSentDy = 0;
-  int? _activePointer;
-  DateTime? _downTime;
-  Offset? _downPos;
-
-  // Touch-timing & batching probes.
-  int? _lastFlutterMoveUs;
-  final List<int> _flutterIntervalsUs = [];
   Map<String, num> _nativeProbe = const {};
   rust.MetricsSnapshot? _metrics;
   Timer? _pollTimer;
   Timer? _sasTimer;
+
+  TouchDeckPalette get _palette => TouchDeckTheme.paletteFor(
+    widget.settings.themeId,
+    widget.settings.themeMode == ThemeMode.dark
+        ? Brightness.dark
+        : Brightness.light,
+  );
 
   @override
   void initState() {
@@ -137,14 +171,10 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       _phoneName = name;
       _identityBlob = blob;
       _pairedPc = pc;
-      if (pc != null) {
-        _manualAddrController.text = pc.lastAddr;
-      }
+      if (pc != null) _manualAddrController.text = pc.lastAddr;
       _loading = false;
     });
-    if (pc != null) {
-      _startMdns();
-    }
+    if (pc != null) _startMdns();
   }
 
   @override
@@ -170,9 +200,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     _pollTimer?.cancel();
     _sasTimer?.cancel();
     _stopMdns();
-    if (_connected) {
-      rust.disconnectSession();
-    }
+    if (_connected) rust.disconnectSession();
     _releaseDeviceLocks();
     _manualAddrController.dispose();
     super.dispose();
@@ -213,8 +241,6 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   }
 
   Future<void> _resetProbes() async {
-    _flutterIntervalsUs.clear();
-    _lastFlutterMoveUs = null;
     try {
       await _platform.invokeMethod<void>('resetTouchProbe');
     } on MissingPluginException {
@@ -232,17 +258,27 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   }
 
   Future<void> _pasteAndPair() async {
+    final p = _palette;
     final ctrl = TextEditingController();
     final raw = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Paste pairing text'),
+        backgroundColor: p.surface,
+        title: Text(
+          'Paste pairing text',
+          style: TextStyle(color: p.textPrimary),
+        ),
         content: TextField(
           controller: ctrl,
           maxLines: 4,
-          decoration: const InputDecoration(
+          style: TextStyle(color: p.textPrimary, fontFamily: p.monoFont),
+          decoration: InputDecoration(
             hintText: '{"v":1,...}',
-            border: OutlineInputBorder(),
+            filled: true,
+            fillColor: p.well,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(p.controlRadius),
+            ),
           ),
         ),
         actions: [
@@ -380,11 +416,8 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     _pollTimer?.cancel();
     _pollTimer = null;
     _sasTimer?.cancel();
-    if (widget.initError == null) {
-      rust.disconnectSession();
-    }
+    if (widget.initError == null) rust.disconnectSession();
     _releaseDeviceLocks();
-    _activePointer = null;
     if (!mounted) return;
     setState(() {
       _connected = false;
@@ -393,9 +426,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       _metrics = null;
       _error = reason;
     });
-    if (_pairedPc != null) {
-      _startMdns();
-    }
+    if (_pairedPc != null) _startMdns();
   }
 
   void _startPolling() {
@@ -423,457 +454,528 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     });
   }
 
-  void _onPointerDown(PointerDownEvent e) {
-    if (_activePointer != null) return;
-    _activePointer = e.pointer;
-    _downTime = DateTime.now();
-    _downPos = e.position;
-    _seq = 0;
-    _accumX = 0;
-    _accumY = 0;
-    _lastSentDx = 0;
-    _lastSentDy = 0;
-    _lastFlutterMoveUs = e.timeStamp.inMicroseconds;
-  }
-
-  void _onPointerMove(PointerMoveEvent e) {
-    if (e.pointer != _activePointer) return;
-
-    final nowUs = e.timeStamp.inMicroseconds;
-    if (_lastFlutterMoveUs != null) {
-      final dt = nowUs - _lastFlutterMoveUs!;
-      if (dt >= 0 && dt < 250000) {
-        _flutterIntervalsUs.add(dt);
-        if (_flutterIntervalsUs.length > 256) {
-          _flutterIntervalsUs.removeAt(0);
-        }
-      }
-    }
-    _lastFlutterMoveUs = nowUs;
-
-    _accumX += e.delta.dx * _sensitivity;
-    _accumY += e.delta.dy * _sensitivity;
-    final totalDx = _accumX.round();
-    final totalDy = _accumY.round();
-    if (totalDx != _lastSentDx || totalDy != _lastSentDy) {
-      _seq += 1;
-      _lastSentDx = totalDx;
-      _lastSentDy = totalDy;
-      rust.sendPointerMove(
-        epoch: _epoch,
-        seq: _seq,
-        totalDx: totalDx,
-        totalDy: totalDy,
-      );
-    }
-  }
-
-  void _finishGesture({required bool allowTap}) {
-    if (_activePointer == null) return;
-    final totalDx = _accumX.round();
-    final totalDy = _accumY.round();
-    _seq += 1;
-    rust.sendPointerEnd(
-      epoch: _epoch,
-      seq: _seq,
-      totalDx: totalDx,
-      totalDy: totalDy,
+  void _openSettings() {
+    showSettingsSheet(
+      context: context,
+      initial: widget.settings,
+      onChanged: widget.onSettingsChanged,
     );
-
-    if (allowTap && _downTime != null && _downPos != null) {
-      final elapsed = DateTime.now().difference(_downTime!).inMilliseconds;
-      final moved = (_accumX.abs() + _accumY.abs()) / _sensitivity;
-      if (elapsed < 220 && moved < 12) {
-        rust.sendMouseButton(right: false, down: true);
-        rust.sendMouseButton(right: false, down: false);
-      }
-    }
-
-    _epoch += 1;
-    _seq = 0;
-    _activePointer = null;
-    _lastFlutterMoveUs = null;
-  }
-
-  String _fmtMs(int us) =>
-      us == 0 ? '—' : '${(us / 1000.0).toStringAsFixed(1)} ms';
-
-  String _flutterIntervalSummary() {
-    if (_flutterIntervalsUs.isEmpty) return 'Move finger on pad';
-    final sorted = List<int>.from(_flutterIntervalsUs)..sort();
-    final minUs = sorted.first;
-    final medUs = sorted[sorted.length ~/ 2];
-    final p95Us = sorted[((sorted.length - 1) * 95) ~/ 100];
-    return '${_fmtMs(minUs)} / ${_fmtMs(medUs)} / ${_fmtMs(p95Us)}';
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = _palette;
     Widget body;
     if (_loading) {
-      body = const Center(child: CircularProgressIndicator());
+      body = Center(child: CircularProgressIndicator(color: p.signal));
     } else if (_connected) {
-      body = _buildPadScreen();
+      body = TrackpadScreen(
+        pcName: _pairedPc?.pcName ?? 'PC',
+        pcFpShort: _pairedPc?.pcFpShort ?? '',
+        palette: p,
+        settings: widget.settings,
+        metrics: _metrics,
+        nativeProbe: _nativeProbe,
+        onSettingsChanged: widget.onSettingsChanged,
+        onDisconnect: () => _disconnect(),
+        onResetProbes: _resetProbes,
+      );
     } else if (_pairingInFlight) {
-      body = _buildWaitingScreen();
+      body = _buildWaitingScreen(p);
     } else if (_pairedPc != null) {
-      body = _buildPairedHomeScreen(_pairedPc!);
+      body = _buildPairedHomeScreen(p, _pairedPc!);
     } else {
-      body = _buildUnpairedScreen();
+      body = _buildUnpairedScreen(p);
     }
-    return Scaffold(body: SafeArea(child: body));
-  }
 
-  Widget _buildErrorBanner() {
-    if (_error == null) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 16),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: const Color(0xFF472121),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(_error!, style: const TextStyle(color: Color(0xFFFCA5A5))),
-      ),
+    return Scaffold(
+      backgroundColor: p.bg,
+      body: SafeArea(child: body),
     );
   }
 
-  Widget _buildUnpairedScreen() {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Touch Deck',
-                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Pair this phone with your Windows PC using a one-time QR code.',
-                style: TextStyle(fontSize: 15, color: Colors.white70),
-              ),
-              _buildErrorBanner(),
-              const SizedBox(height: 24),
-              SizedBox(
-                height: 54,
-                child: FilledButton.icon(
-                  onPressed: widget.initError != null ? null : _scanQrAndPair,
-                  icon: const Icon(Icons.qr_code_scanner),
-                  label: const Text('Scan QR Code'),
-                ),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 48,
-                child: OutlinedButton(
-                  onPressed: widget.initError != null ? null : _pasteAndPair,
-                  child: const Text('Paste pairing text (fallback)'),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'On your PC, click "Add device" in Touch Deck to display the QR code (valid for 2 minutes, one use only).',
-                style: TextStyle(fontSize: 13, color: Colors.white60),
-              ),
-            ],
+  Widget _buildTopBar(TouchDeckPalette p) {
+    return Row(
+      children: [
+        TouchDeckBrandMark(palette: p, size: 20),
+        const SizedBox(width: 9),
+        Text(
+          'Touch Deck',
+          style: TextStyle(
+            fontFamily: p.displayFont,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: p.textPrimary,
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildWaitingScreen() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 20),
-            const Text(
-              'Waiting for approval on your PC…',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+        const Spacer(),
+        InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: _openSettings,
+          child: Container(
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: p.borderControl),
             ),
-            const SizedBox(height: 12),
-            Text(
-              _sasCode ?? 'Checking code…',
-              style: const TextStyle(
-                fontSize: 38,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 4,
-                fontFamily: 'monospace',
-                color: Color(0xFFF4D06F),
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Confirm this 6-digit code matches the PC screen, then click Allow on your PC.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: Colors.white70),
-            ),
-            const SizedBox(height: 24),
-            SizedBox(
-              height: 48,
-              child: OutlinedButton(
-                onPressed: () => _disconnect(),
-                child: const Text('Cancel'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPairedHomeScreen(PairedPcRecord pc) {
-    final addrSource = _mdnsAddr != null
-        ? 'Found on Wi-Fi: $_mdnsAddr'
-        : 'Saved address: ${pc.lastAddr}';
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Touch Deck',
-                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF191C20),
-                  border: Border.all(color: const Color(0xFF2A3037)),
-                  borderRadius: BorderRadius.circular(10),
+            child: Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: p.signal,
+                    shape: BoxShape.circle,
+                  ),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      pc.pcName,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Pinned key: ${pc.pcFpShort}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontFamily: 'monospace',
-                        color: Colors.white70,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      addrSource,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: _mdnsAddr != null
-                            ? const Color(0xFF6EE7B7)
-                            : Colors.white60,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (_showManual) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _manualAddrController,
-                  keyboardType: TextInputType.url,
-                  decoration: const InputDecoration(
-                    labelText: 'Manual PC Address (fallback)',
-                    hintText: '192.168.29.150:47830',
-                    border: OutlineInputBorder(),
+                const SizedBox(width: 7),
+                Text(
+                  'Themes',
+                  style: TextStyle(
+                    fontFamily: p.bodyFont,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
                   ),
                 ),
               ],
-              _buildErrorBanner(),
-              const SizedBox(height: 20),
-              SizedBox(
-                height: 54,
-                child: FilledButton(
-                  onPressed: _connecting ? null : _connectPaired,
-                  child: Text(_connecting ? 'Connecting…' : 'Connect'),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextButton(
-                onPressed: () => setState(() => _showManual = !_showManual),
-                child: Text(
-                  _showManual
-                      ? 'Use automatic discovery'
-                      : 'Enter IP address manually',
-                ),
-              ),
-              const Divider(height: 28),
-              SizedBox(
-                height: 48,
-                child: OutlinedButton(
-                  onPressed: _forgetPc,
-                  child: const Text('Forget PC / Pair a new device'),
-                ),
-              ),
-            ],
+            ),
           ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildErrorBanner(TouchDeckPalette p) {
+    if (_error == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: p.well,
+          borderRadius: BorderRadius.circular(p.controlRadius),
+          border: Border.all(color: p.danger),
+        ),
+        child: Text(
+          _error!,
+          style: TextStyle(color: p.danger, fontFamily: p.bodyFont),
         ),
       ),
     );
   }
 
-  Widget _buildPadScreen() {
-    final m = _metrics;
-    final nativeMoves = (_nativeProbe['moveEvents'] ?? 0).toInt();
-    final nativeBatched = (_nativeProbe['batchedEvents'] ?? 0).toInt();
-    final nativeHist = (_nativeProbe['historicalPoints'] ?? 0).toInt();
-    final nativeMin = (_nativeProbe['minIntervalMs'] ?? 0).toInt();
-    final nativeAvg = (_nativeProbe['avgIntervalMs'] ?? 0).toDouble();
-    final nativeMax = (_nativeProbe['maxIntervalMs'] ?? 0).toInt();
-
+  Widget _buildUnpairedScreen(TouchDeckPalette p) {
     return Padding(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
+          _buildTopBar(p),
+          const Spacer(),
+          Text(
+            'Pair your PC',
+            style: TextStyle(
+              fontFamily: p.displayFont,
+              fontSize: 30,
+              fontWeight: FontWeight.w700,
+              color: p.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'On your Windows PC, open Touch Deck and click “Show pairing QR code”. Each code expires in 2 minutes and works once.',
+            style: TextStyle(
+              fontFamily: p.bodyFont,
+              fontSize: 14.5,
+              color: p.textSecondary,
+              height: 1.45,
+            ),
+          ),
+          _buildErrorBanner(p),
+          const SizedBox(height: 24),
+          SizedBox(
+            height: 54,
+            child: FilledButton.icon(
+              onPressed: widget.initError != null ? null : _scanQrAndPair,
+              icon: const Icon(Icons.qr_code_scanner_rounded),
+              label: const Text('Scan QR Code'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 48,
+            child: OutlinedButton(
+              onPressed: widget.initError != null ? null : _pasteAndPair,
+              child: const Text('Paste pairing text (fallback)'),
+            ),
+          ),
+          const Spacer(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWaitingScreen(TouchDeckPalette p) {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(child: CircularProgressIndicator(color: p.signal)),
+          const SizedBox(height: 22),
+          Text(
+            'Waiting for approval on PC…',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontFamily: p.displayFont,
+              fontSize: 21,
+              fontWeight: FontWeight.w700,
+              color: p.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            _sasCode ?? 'Checking code…',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 38,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 4,
+              fontFamily: p.monoFont,
+              color: p.signalText,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Confirm this 6-digit code matches your PC screen before clicking Allow.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontFamily: p.bodyFont,
+              fontSize: 13.5,
+              color: p.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 28),
+          SizedBox(
+            height: 48,
+            child: OutlinedButton(
+              onPressed: () => _disconnect(),
+              child: const Text('Cancel'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPairedHomeScreen(TouchDeckPalette p, PairedPcRecord pc) {
+    final foundViaMdns = _mdnsAddr != null;
+    final addrLine = foundViaMdns
+        ? 'Found on Wi-Fi · $_mdnsAddr'
+        : 'Saved address · ${pc.lastAddr}';
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildTopBar(p),
+          const SizedBox(height: 20),
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(p.panelRadius),
+              border: Border.all(color: p.hairline),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Connected • ${_pairedPc?.pcName ?? "PC"}',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF6EE7B7),
-                      ),
-                    ),
-                    Text(
-                      'Pinned mTLS: ${_pairedPc?.pcFpShort ?? ""}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.white70,
-                        fontFamily: 'monospace',
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            pc.pcName,
+                            style: TextStyle(
+                              fontFamily: p.displayFont,
+                              fontSize: 25,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            addrLine,
+                            style: TextStyle(
+                              fontFamily: p.bodyFont,
+                              fontSize: 13,
+                              color: foundViaMdns ? p.ok : p.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Pinned key: ${pc.pcFpShort}',
+                            style: TextStyle(
+                              fontFamily: p.monoFont,
+                              fontSize: 11.5,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-              SizedBox(
-                height: 48,
-                child: OutlinedButton(
-                  onPressed: () => _disconnect(),
-                  child: const Text('Disconnect'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: _onPointerDown,
-              onPointerMove: _onPointerMove,
-              onPointerUp: (_) => _finishGesture(allowTap: true),
-              onPointerCancel: (_) => _finishGesture(allowTap: false),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFF191C20),
-                  border: Border.all(color: const Color(0xFF333B44)),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                alignment: Alignment.center,
-                child: const Text(
-                  'Slide finger here to move PC cursor\nTap to left-click',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 15, color: Colors.white54),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              const Text('Speed', style: TextStyle(fontSize: 13)),
-              Expanded(
-                child: Slider(
-                  value: _sensitivity,
-                  min: 0.5,
-                  max: 4.0,
-                  divisions: 14,
-                  label: '${_sensitivity.toStringAsFixed(2)}x',
-                  onChanged: (v) => setState(() => _sensitivity = v),
-                ),
-              ),
-              SizedBox(
-                height: 48,
-                child: TextButton(
-                  onPressed: _resetProbes,
-                  child: const Text('Reset'),
-                ),
-              ),
-              SizedBox(
-                height: 48,
-                child: FilledButton.tonal(
-                  onPressed: () {
-                    rust.sendMouseButton(right: false, down: true);
-                    rust.sendMouseButton(right: false, down: false);
-                  },
-                  child: const Text('Click'),
-                ),
-              ),
-            ],
-          ),
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: const Color(0xFF15181C),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFF262B31)),
-            ),
-            child: DefaultTextStyle(
-              style: const TextStyle(
-                fontSize: 12,
-                fontFamily: 'monospace',
-                color: Colors.white,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    m == null || m.pingCount == 0
-                        ? 'RTT (min/med/p95/max): waiting for pings...'
-                        : 'RTT: ${_fmtMs(m.rttMinUs)} / ${_fmtMs(m.rttMedianUs)} / ${_fmtMs(m.rttP95Us)} / ${_fmtMs(m.rttMaxUs)} (n=${m.pingCount})',
-                  ),
-                  Text(
-                    m == null || !m.hasOneWay
-                        ? 'Est. one-way: waiting...'
-                        : 'Est. one-way: ${_fmtMs(m.oneWayEstUs)} ± ${_fmtMs(m.oneWayUncertaintyUs)} (asymmetry bound)',
-                  ),
-                  Text('Packets sent: ${m?.packetsSent ?? 0}'),
-                  Text(
-                    'Flutter touch gap (min/med/p95): ${_flutterIntervalSummary()}',
-                  ),
-                  Text(
-                    'Android MotionEvent: moves=$nativeMoves batched=$nativeBatched hist=$nativeHist gap=$nativeMin/${nativeAvg.toStringAsFixed(1)}/${nativeMax}ms',
+                if (p.showLinkRail) ...[
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Text(
+                        'Phone',
+                        style: TextStyle(
+                          fontFamily: p.monoFont,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: Container(height: 2, color: p.signal)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Text(
+                          'Local Wi-Fi',
+                          style: TextStyle(
+                            fontFamily: p.monoFont,
+                            fontSize: 11.5,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                      ),
+                      Expanded(child: Container(height: 2, color: p.signal)),
+                      const SizedBox(width: 8),
+                      Text(
+                        'PC',
+                        style: TextStyle(
+                          fontFamily: p.monoFont,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-              ),
+                if (_showManual) ...[
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _manualAddrController,
+                    keyboardType: TextInputType.url,
+                    style: TextStyle(
+                      color: p.textPrimary,
+                      fontFamily: p.monoFont,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: 'Manual PC Address',
+                      hintText: '192.168.29.150:47830',
+                      filled: true,
+                      fillColor: p.well,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(p.controlRadius),
+                      ),
+                    ),
+                  ),
+                ],
+                _buildErrorBanner(p),
+                const SizedBox(height: 18),
+                SizedBox(
+                  height: 52,
+                  child: FilledButton(
+                    onPressed: _connecting ? null : _connectPaired,
+                    child: Text(
+                      _connecting ? 'Connecting…' : 'Connect to ${pc.pcName}',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          _ModeRow(
+            icon: Icons.touch_app_outlined,
+            title: 'Trackpad & Keyboard',
+            subtitle: 'Move, scroll, pinch, Unicode typing & media',
+            palette: p,
+            onTap: _connecting ? null : _connectPaired,
+          ),
+          const SizedBox(height: 10),
+          _ModeRow(
+            icon: Icons.grid_view_rounded,
+            title: 'Custom Decks (Milestone 5)',
+            subtitle: 'Landscape buttons, dials & Blender auto-switch',
+            palette: p,
+            disabled: true,
+          ),
+          const SizedBox(height: 10),
+          _ModeRow(
+            icon: Icons.sports_esports_outlined,
+            title: 'Gamepad & Tilt (Milestone 7)',
+            subtitle: 'Xbox 360 layout with rotation sensor',
+            palette: p,
+            disabled: true,
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: p.well,
+              borderRadius: BorderRadius.circular(p.panelRadius),
+              border: Border.all(color: p.hairline),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: p.warn,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Firewall tip for Public Wi-Fi',
+                      style: TextStyle(
+                        fontFamily: p.bodyFont,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: p.warn,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  'Windows blocks local connections on “Public” networks by default. Allow Touch Deck UDP port 47830 on your home Wi-Fi if connecting times out.',
+                  style: TextStyle(
+                    fontFamily: p.bodyFont,
+                    fontSize: 12.5,
+                    color: p.textSecondary,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextButton(
+            onPressed: () => setState(() => _showManual = !_showManual),
+            child: Text(
+              _showManual
+                  ? 'Use automatic discovery'
+                  : 'Enter IP address manually',
+              style: TextStyle(color: p.signalText),
+            ),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 48,
+            child: OutlinedButton(
+              onPressed: _forgetPc,
+              child: const Text('Pair a different PC with QR'),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ModeRow extends StatelessWidget {
+  const _ModeRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.palette,
+    this.onTap,
+    this.disabled = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final TouchDeckPalette palette;
+  final VoidCallback? onTap;
+  final bool disabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: disabled ? 0.56 : 1.0,
+      child: Material(
+        color: palette.key,
+        borderRadius: BorderRadius.circular(palette.controlRadius),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(palette.controlRadius),
+          onTap: disabled ? null : onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: palette.well,
+                    borderRadius: BorderRadius.circular(palette.buttonRadius),
+                  ),
+                  child: Icon(icon, size: 20, color: palette.signalText),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontFamily: palette.bodyFont,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontFamily: palette.bodyFont,
+                          fontSize: 12.5,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!disabled)
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: palette.textSecondary,
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -8,6 +8,7 @@
 //! - Removing a device disconnects it immediately and calls `release_all()`.
 
 use crate::auth::RateLimiter;
+use crate::blender_bridge::BlenderBridge;
 use crate::deck_store::{DeckStore, ImportDecksResult};
 use crate::identity::{
     DeviceIdentity, compute_sas_code, compute_sha256_fp, format_sas_code, format_short_fp,
@@ -24,13 +25,14 @@ use std::time::{Duration, Instant};
 use tokio::sync::{Notify, broadcast, oneshot};
 use touch_deck_input::{InputBackend, InputKey, InputMediaKey, InputMouseButton};
 use touch_deck_protocol::{
-    CERT_FP_LEN, ControlFrame, DatagramFrame, DeckAction, DeckBundle, DeckTriggerMsg, DialStepMode,
-    EventFrame, HEADER_LEN, LaunchTarget, MAX_CONTROL_FRAME_LEN, MAX_DATAGRAM_LEN, MediaAction,
-    MouseBtn, PROTOCOL_VERSION, PairReply, PairStatus, PhoneDeckSyncMsg, PointerTracker, PongMsg,
-    QrPayload, ReconnectReply, ReconnectStatus, RollingWindow, SummaryStats, TrackerUpdate,
-    TriggerPhase, VirtualKey, decode_control_frame, decode_datagram, decode_event_frame,
-    encode_deck_sync_msg, encode_pair_reply, encode_pong, encode_reconnect_reply, hex_encode,
-    parse_raw_version, to_phone_bundle,
+    BlenderNavKind, BlenderStateInfo, CERT_FP_LEN, ControlFrame, DatagramFrame, DeckAction,
+    DeckBundle, DeckTriggerMsg, DialStepMode, EventFrame, HEADER_LEN, LaunchTarget,
+    MAX_CONTROL_FRAME_LEN, MAX_DATAGRAM_LEN, MediaAction, MouseBtn, PROTOCOL_VERSION, PairReply,
+    PairStatus, PhoneDeckSyncMsg, PointerMove, PointerTracker, PongMsg, QrPayload, ReconnectReply,
+    ReconnectStatus, RollingWindow, SummaryStats, TrackerUpdate, TriggerPhase, VirtualKey,
+    decode_control_frame, decode_datagram, decode_event_frame, encode_deck_sync_msg,
+    encode_pair_reply, encode_pong, encode_reconnect_reply, hex_encode, parse_raw_version,
+    to_phone_bundle,
 };
 
 pub type LaunchHandler = Arc<dyn Fn(&LaunchTarget) -> Result<(), String> + Send + Sync>;
@@ -109,6 +111,11 @@ struct SharedState<B: InputBackend + Send + 'static> {
     backend: Mutex<B>,
     tracker: Mutex<PointerTracker>,
     scroll_tracker: Mutex<PointerTracker>,
+    blender_orbit_tracker: Mutex<PointerTracker>,
+    blender_pan_tracker: Mutex<PointerTracker>,
+    blender_zoom_tracker: Mutex<PointerTracker>,
+    blender_xform_tracker: Mutex<PointerTracker>,
+    blender_bridge: Mutex<Option<Arc<BlenderBridge>>>,
     input_stats: Mutex<RollingWindow<256>>,
     telemetry: Mutex<ServerMetrics>,
 }
@@ -256,6 +263,11 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
             backend: Mutex::new(backend),
             tracker: Mutex::new(PointerTracker::new()),
             scroll_tracker: Mutex::new(PointerTracker::new()),
+            blender_orbit_tracker: Mutex::new(PointerTracker::new()),
+            blender_pan_tracker: Mutex::new(PointerTracker::new()),
+            blender_zoom_tracker: Mutex::new(PointerTracker::new()),
+            blender_xform_tracker: Mutex::new(PointerTracker::new()),
+            blender_bridge: Mutex::new(None),
             input_stats: Mutex::new(RollingWindow::new()),
             telemetry: Mutex::new(metrics),
         });
@@ -405,9 +417,26 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
         if paused {
             self.shared.seq_cancel_gen.fetch_add(1, Ordering::SeqCst);
             self.shared.release_all_now();
+            if let Ok(g) = self.shared.blender_bridge.lock()
+                && let Some(ref br) = *g
+            {
+                br.cancel_transform();
+            }
         }
         if let Ok(mut tel) = self.shared.telemetry.lock() {
             tel.paused = paused;
+        }
+    }
+
+    pub fn attach_blender_bridge(&self, bridge: Arc<BlenderBridge>) {
+        if let Ok(mut g) = self.shared.blender_bridge.lock() {
+            *g = Some(bridge);
+        }
+    }
+
+    pub fn push_blender_state(&self, state: BlenderStateInfo) {
+        if let Ok(frame) = encode_deck_sync_msg(&PhoneDeckSyncMsg::BlenderState { state }) {
+            let _ = self.shared.sync_tx.send(frame);
         }
     }
 
@@ -1202,6 +1231,21 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
                         }
                         handle_deck_trigger(&ev_shared, trig);
                     }
+                    Ok(EventFrame::BlenderCommand(cmd)) => {
+                        if ev_shared.paused.load(Ordering::Relaxed) {
+                            continue;
+                        }
+                        if cmd.cmd == touch_deck_protocol::BlenderCmd::TransformEnd
+                            && let Ok(mut tr) = ev_shared.blender_xform_tracker.lock()
+                        {
+                            tr.reset();
+                        }
+                        if let Ok(g) = ev_shared.blender_bridge.lock()
+                            && let Some(ref br) = *g
+                        {
+                            br.send_cmd(cmd);
+                        }
+                    }
                     Ok(EventFrame::Bye) => break,
                     Err(_) => {
                         if let Ok(mut tel) = ev_shared.telemetry.lock() {
@@ -1264,6 +1308,30 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
                         backend.scroll(dx, dy);
                     }
                 }
+                DatagramFrame::BlenderNav(nav) => {
+                    let tr_slot = match nav.kind {
+                        BlenderNavKind::Orbit => &dg_shared.blender_orbit_tracker,
+                        BlenderNavKind::Pan => &dg_shared.blender_pan_tracker,
+                        BlenderNavKind::Zoom => &dg_shared.blender_zoom_tracker,
+                        BlenderNavKind::Transform => &dg_shared.blender_xform_tracker,
+                    };
+                    let update = match tr_slot.lock() {
+                        Ok(mut tr) => tr.apply_move(PointerMove {
+                            epoch: nav.epoch,
+                            seq: nav.seq,
+                            total_dx: nav.total_a,
+                            total_dy: nav.total_b,
+                            client_send_us: 0,
+                        }),
+                        Err(_) => TrackerUpdate::Ignored,
+                    };
+                    if let TrackerUpdate::Move { dx, dy } = update
+                        && let Ok(g) = dg_shared.blender_bridge.lock()
+                        && let Some(ref br) = *g
+                    {
+                        br.send_nav_delta(nav.kind, dx, dy);
+                    }
+                }
             }
             if count & 0x0F == 0
                 && let Ok(mut tel) = dg_shared.telemetry.lock()
@@ -1289,6 +1357,18 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
         };
         if let Some(initial) = sync_shared.snapshot_frame()
             && sync_send.write_all(&initial).await.is_err()
+        {
+            return;
+        }
+        let bl_state = sync_shared
+            .blender_bridge
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|b| b.current_state()))
+            .unwrap_or_default();
+        if let Ok(bl_frame) =
+            encode_deck_sync_msg(&PhoneDeckSyncMsg::BlenderState { state: bl_state })
+            && sync_send.write_all(&bl_frame).await.is_err()
         {
             return;
         }
@@ -1341,6 +1421,11 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
 fn cleanup_client<B: InputBackend + Send + 'static>(shared: &Arc<SharedState<B>>) {
     shared.seq_cancel_gen.fetch_add(1, Ordering::SeqCst);
     shared.release_all_now();
+    if let Ok(g) = shared.blender_bridge.lock()
+        && let Some(ref br) = *g
+    {
+        br.cancel_transform();
+    }
     if let Ok(mut fp) = shared.active_client_fp.lock() {
         *fp = None;
     }

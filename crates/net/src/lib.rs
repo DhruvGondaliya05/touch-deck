@@ -1,6 +1,7 @@
 //! Shared QUIC mTLS networking, QR pairing, DPAPI identity, trust store, and mDNS.
 
 pub mod auth;
+pub mod blender_bridge;
 pub mod client;
 pub mod deck_store;
 pub mod identity;
@@ -11,7 +12,10 @@ pub mod server;
 pub mod tls;
 pub mod trust_store;
 
-pub use client::{ClientMetrics, DeckSyncClientState, PairedPcInfo, TouchDeckClient};
+pub use blender_bridge::{BlenderBridge, DEFAULT_BLENDER_BRIDGE_PORT};
+pub use client::{
+    BlenderClientState, ClientMetrics, DeckSyncClientState, PairedPcInfo, TouchDeckClient,
+};
 pub use deck_store::{DeckApprovalSummary, DeckStore, ImportDecksResult, starter_deck_bundle};
 #[cfg(not(target_os = "android"))]
 pub use identity::load_or_create_pc_identity;

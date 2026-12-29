@@ -173,8 +173,45 @@ pub struct PhoneDeckBundle {
     pub decks: Vec<PhoneDeckDefinition>,
 }
 
+/// Live state reported by the Blender 5.2 LTS add-on over the localhost bridge.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BlenderStateInfo {
+    pub connected: bool,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub workspace: String,
+    #[serde(default)]
+    pub brush_size: i32,
+    #[serde(default)]
+    pub brush_strength: f32,
+    #[serde(default)]
+    pub symmetry_x: bool,
+    #[serde(default)]
+    pub frame: i32,
+    #[serde(default)]
+    pub frame_start: i32,
+    #[serde(default)]
+    pub frame_end: i32,
+    #[serde(default)]
+    pub playing: bool,
+    #[serde(default)]
+    pub active_object: String,
+    #[serde(default)]
+    pub selected_count: i32,
+    #[serde(default)]
+    pub transform_kind: String,
+    #[serde(default)]
+    pub axis_lock: String,
+    #[serde(default)]
+    pub saved_views_mask: u8,
+}
+
 /// Messages pushed PC -> Phone over dedicated server-initiated Stream C.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PhoneDeckSyncMsg {
     Snapshot {
@@ -185,6 +222,9 @@ pub enum PhoneDeckSyncMsg {
     ActiveDeckChanged {
         deck_id: String,
         active_app: Option<String>,
+    },
+    BlenderState {
+        state: BlenderStateInfo,
     },
 }
 

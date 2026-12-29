@@ -62,6 +62,12 @@ interface DesktopStatus {
   mdnsError: string | null;
   activeDeckId: string;
   launchError: string | null;
+  blenderConnected: boolean;
+  blenderVersion: string;
+  blenderMode: string;
+  blenderWorkspace: string;
+  blenderPort: number;
+  blenderAuthFailures: number;
   devices: PairedDevice[];
 }
 
@@ -98,6 +104,12 @@ const EMPTY_STATUS: DesktopStatus = {
   mdnsError: null,
   activeDeckId: "desktop",
   launchError: null,
+  blenderConnected: false,
+  blenderVersion: "",
+  blenderMode: "",
+  blenderWorkspace: "",
+  blenderPort: 47831,
+  blenderAuthFailures: 0,
   devices: [],
 };
 
@@ -729,6 +741,47 @@ export default function App() {
                       Stop Server
                     </button>
                   )}
+                </div>
+              </section>
+
+              <section className="panel">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                  <div>
+                    <h2 className="section-title" style={{ fontSize: 17 }}>Blender 5.2 Bridge</h2>
+                    <p className="section-sub">
+                      {status.blenderConnected
+                        ? `Connected · Blender ${status.blenderVersion || "5.2"} (${status.blenderMode || "OBJECT"})`
+                        : "Waiting for Blender on 127.0.0.1 (localhost only with secret token)."}
+                    </p>
+                  </div>
+                  <span className="pill">
+                    <span className={`dot ${status.blenderConnected ? "dot-ok" : "dot-muted"}`} />
+                    <span className="mono">127.0.0.1:{status.blenderPort || 47831}</span>
+                  </span>
+                </div>
+                <p style={{ margin: 0, fontSize: 12.5, color: "var(--td-muted)" }}>
+                  In Blender 5.2 LTS: <strong>Edit → Preferences → Extensions → Install from Disk…</strong> → pick{" "}
+                  <span className="mono">touch_deck_blender-0.3.0.zip</span>.
+                </p>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <button
+                    className="btn btn-outline btn-sm"
+                    type="button"
+                    onClick={() => void invoke("open_blender_addon_folder").catch((e) => setError(String(e)))}
+                  >
+                    Open add-on folder
+                  </button>
+                  <button
+                    className="btn btn-outline btn-sm"
+                    type="button"
+                    onClick={() =>
+                      void invoke<DesktopStatus>("rotate_blender_token")
+                        .then(setStatus)
+                        .catch((e) => setError(String(e)))
+                    }
+                  >
+                    Reset secret token
+                  </button>
                 </div>
               </section>
 

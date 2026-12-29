@@ -1,0 +1,11 @@
+# Milestone 6 — Real-Device Test Checklist (v0.3)
+
+- [ ] **1. Install the Blender 5.2 extension:** Open **Blender 5.2.0 LTS** (`D:\Blender\blender.exe`) → `Edit` → `Preferences` → `Extensions` → click the top-right down-arrow (`∨`) → **`Install from Disk...`** → select `blender-addon\dist\touch_deck_blender-0.3.0.zip` (you can also click **Open add-on folder** in Touch Deck PC **Settings → Blender 5.2 Bridge**). Enable **Touch Deck Bridge**.
+- [ ] **2. Verify bridge connection:** Press `N` inside Blender's 3D Viewport → open the **`Touch Deck`** tab. Confirm it says **`Connected (127.0.0.1:47831)`**, and PC **Settings → Blender 5.2 Bridge** shows green **Connected · Blender 5.2.0 LTS**.
+- [ ] **3. Open Blender mode on phone:** Install the updated `app-debug.apk` over your existing app, connect to your PC, and tap **Blender 5.2 Control** on the phone Home screen. Test both **Portrait** and **Landscape** using the **Rotate** button.
+- [ ] **4. Smooth API viewport navigation:** Slide **1 finger** to orbit, **2 fingers** to pan, and **pinch** to zoom around the default Cube. Confirm your PC mouse cursor does **not** move.
+- [ ] **5. Move / Rotate / Scale + 1 undo step:** Select the Cube → tap **Move** + **`X`** → drag on the 3D Viewport pad → lift. Press **`Ctrl+Z`** once in Blender and confirm the **entire** drag reverts in one single undo step. Test **Rotate**, **Scale**, and the **Precision** slider (`0.1×`–`2.0×`).
+- [ ] **6. Mode auto-switch & Lock:** Switch Blender between **Object Mode**, **Edit Mode**, **Sculpt Mode**, and the **Animation** workspace. Confirm the phone switches tabs automatically; tap **Lock** to verify switching stops while locked.
+- [ ] **7. Sculpt dials:** In **Sculpt Mode**, drag **Brush Size** and **Strength** up/down and verify Blender's brush radius and strength update live. Toggle **Sym X**.
+- [ ] **8. Timeline & Saved Views:** On **Anim**, scrub the **Timeline Wheel** and test **Play / Pause** (`|<`, `>|`). Long-press **`V1`** to save a view, orbit somewhere else, then tap **`V1`** to jump right back!
+- [ ] **9. Pause safety:** Arm **Move**, begin dragging the cube, and press **`Ctrl+Alt+Shift+P`** on your PC → verify the drag cancels and snaps back cleanly.

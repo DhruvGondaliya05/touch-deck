@@ -6,7 +6,9 @@ use tokio::runtime::Runtime;
 use touch_deck_net::{
     TouchDeckClient, deserialize_identity_blob, generate_identity, serialize_identity_blob,
 };
-use touch_deck_protocol::{MediaAction, MouseBtn, TriggerPhase, VirtualKey};
+use touch_deck_protocol::{
+    BlenderCmd, BlenderNavKind, MediaAction, MouseBtn, TriggerPhase, VirtualKey,
+};
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static CLIENT: OnceLock<Mutex<Option<TouchDeckClient>>> = OnceLock::new();
@@ -62,6 +64,11 @@ pub struct DeckSyncSnapshot {
     pub active_deck_id: Option<String>,
     pub active_app: Option<String>,
     pub bundle_json: Option<String>,
+}
+
+pub struct BlenderStateSnapshot {
+    pub version: u64,
+    pub state_json: Option<String>,
 }
 
 /// Generate a fresh persistent phone TLS identity blob (encrypted on Android
@@ -289,6 +296,50 @@ pub fn get_deck_sync_state() -> DeckSyncSnapshot {
         active_deck_id: None,
         active_app: None,
         bundle_json: None,
+    }
+}
+
+/// Send a loss-tolerant running-total Blender viewport/transform datagram.
+#[flutter_rust_bridge::frb(sync)]
+pub fn send_blender_nav(kind: u8, epoch: u32, seq: u32, total_a: i32, total_b: i32) {
+    let Some(nav_kind) = BlenderNavKind::from_u8(kind) else {
+        return;
+    };
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            client.send_blender_nav(nav_kind, epoch, seq, total_a, total_b);
+        }
+    }
+}
+
+/// Send a reliable allowlisted Blender command over Stream B.
+#[flutter_rust_bridge::frb(sync)]
+pub fn send_blender_command(cmd_code: u8, arg_i16: i16, arg_u8: u8) {
+    let Some(cmd) = BlenderCmd::from_u8(cmd_code) else {
+        return;
+    };
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            client.send_blender_command(cmd, arg_i16, arg_u8);
+        }
+    }
+}
+
+/// Poll the latest live Blender 5.2 state JSON pushed over Stream C.
+#[flutter_rust_bridge::frb(sync)]
+pub fn get_blender_state() -> BlenderStateSnapshot {
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            let bs = client.blender_state();
+            return BlenderStateSnapshot {
+                version: bs.version,
+                state_json: bs.state_json,
+            };
+        }
+    }
+    BlenderStateSnapshot {
+        version: 0,
+        state_json: None,
     }
 }
 

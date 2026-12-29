@@ -11,9 +11,9 @@ use tauri::{Manager, RunEvent, State};
 use tokio::runtime::Runtime;
 use touch_deck_input::WindowsInputBackend;
 use touch_deck_net::{
-    DEFAULT_PORT, DeckStore, ImportDecksResult, MdnsAdvertiser, PairedDevice, ServerMetrics,
-    TouchDeckServer, TrustStore, candidate_bind_ips, load_or_create_pc_identity,
-    preferred_local_ipv4,
+    BlenderBridge, DEFAULT_BLENDER_BRIDGE_PORT, DEFAULT_PORT, DeckStore, ImportDecksResult,
+    MdnsAdvertiser, PairedDevice, ServerMetrics, TouchDeckServer, TrustStore, candidate_bind_ips,
+    load_or_create_pc_identity, preferred_local_ipv4,
 };
 use touch_deck_protocol::DeckBundle;
 
@@ -89,10 +89,17 @@ struct DesktopStatus {
     mdns_error: Option<String>,
     active_deck_id: String,
     launch_error: Option<String>,
+    blender_connected: bool,
+    blender_version: String,
+    blender_mode: String,
+    blender_workspace: String,
+    blender_port: u16,
+    blender_auth_failures: u64,
     devices: Vec<PairedDeviceDto>,
 }
 
 impl DesktopStatus {
+    #[allow(clippy::too_many_arguments)]
     fn from_metrics(
         m: ServerMetrics,
         hotkey: &HotkeyHandle,
@@ -100,8 +107,19 @@ impl DesktopStatus {
         mdns_error: Option<String>,
         active_deck_id: String,
         launch_error: Option<String>,
+        blender_bridge: Option<&BlenderBridge>,
         devices: Vec<PairedDevice>,
     ) -> Self {
+        let bl = blender_bridge.map(|b| {
+            (
+                b.is_connected(),
+                b.port(),
+                b.auth_failures(),
+                b.current_state(),
+            )
+        });
+        let (bl_conn, bl_port, bl_fails, bl_st) =
+            bl.unwrap_or((false, DEFAULT_BLENDER_BRIDGE_PORT, 0, Default::default()));
         Self {
             running: m.running,
             paused: m.paused,
@@ -138,6 +156,12 @@ impl DesktopStatus {
             mdns_error,
             active_deck_id,
             launch_error,
+            blender_connected: bl_conn,
+            blender_version: bl_st.version,
+            blender_mode: bl_st.mode,
+            blender_workspace: bl_st.workspace,
+            blender_port: bl_port,
+            blender_auth_failures: bl_fails,
             devices: devices.into_iter().map(Into::into).collect(),
         }
     }
@@ -148,6 +172,7 @@ struct AppState {
     data_dir: PathBuf,
     pc_name: String,
     server: Arc<Mutex<Option<TouchDeckServer<WindowsInputBackend>>>>,
+    blender_bridge: Mutex<Option<Arc<BlenderBridge>>>,
     mdns: Mutex<Option<MdnsAdvertiser>>,
     mdns_error: Mutex<Option<String>>,
     hotkey: HotkeyHandle,
@@ -197,6 +222,11 @@ impl AppState {
 
         let port = srv.local_addr().port();
         let fp_hex = srv.pc_fp_hex().to_string();
+        if let Ok(br_guard) = self.blender_bridge.lock()
+            && let Some(ref br) = *br_guard
+        {
+            srv.attach_blender_bridge(Arc::clone(br));
+        }
         if let Ok(mut guard) = self.server.lock() {
             *guard = Some(srv);
         }
@@ -259,6 +289,7 @@ impl AppState {
             });
         let mdns_active = self.mdns.lock().map(|g| g.is_some()).unwrap_or(false);
         let mdns_err = self.mdns_error.lock().ok().and_then(|g| g.clone());
+        let br_opt = self.blender_bridge.lock().ok().and_then(|g| g.clone());
         DesktopStatus::from_metrics(
             m,
             &self.hotkey,
@@ -266,6 +297,7 @@ impl AppState {
             mdns_err,
             active_deck_id,
             launch_error,
+            br_opt.as_deref(),
             devices,
         )
     }
@@ -451,6 +483,39 @@ fn list_running_apps() -> Vec<String> {
     list_visible_apps()
 }
 
+#[tauri::command]
+fn rotate_blender_token(state: State<'_, AppState>) -> Result<DesktopStatus, String> {
+    if let Ok(g) = state.blender_bridge.lock()
+        && let Some(ref br) = *g
+    {
+        br.rotate_token()?;
+    }
+    Ok(state.status())
+}
+
+#[tauri::command]
+fn open_blender_addon_folder() -> Result<String, String> {
+    let mut candidates = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        for anc in exe.ancestors().take(5) {
+            candidates.push(anc.join("blender-addon").join("dist"));
+            candidates.push(anc.join("blender-addon"));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("blender-addon").join("dist"));
+        candidates.push(cwd.join("blender-addon"));
+    }
+    let found = candidates
+        .into_iter()
+        .find(|p| p.is_dir())
+        .ok_or_else(|| "Could not locate blender-addon folder.".to_string())?;
+    let _ = std::process::Command::new("explorer.exe")
+        .arg(&found)
+        .spawn();
+    Ok(found.display().to_string())
+}
+
 pub fn run() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -489,11 +554,27 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .unwrap_or_else(|_| PathBuf::from(".touch-deck-data"));
+            let bridge_server = Arc::clone(&server_slot);
+            let _guard = runtime.enter();
+            let blender_bridge = BlenderBridge::start(
+                DEFAULT_BLENDER_BRIDGE_PORT,
+                Some(data_dir.join("blender-bridge.json")),
+                Arc::new(move |st| {
+                    if let Ok(g) = bridge_server.lock()
+                        && let Some(srv) = g.as_ref()
+                    {
+                        srv.push_blender_state(st);
+                    }
+                }),
+            )
+            .ok()
+            .map(Arc::new);
             let state = AppState {
                 runtime,
                 data_dir,
                 pc_name,
                 server: server_slot,
+                blender_bridge: Mutex::new(blender_bridge),
                 mdns: Mutex::new(None),
                 mdns_error: Mutex::new(None),
                 hotkey,
@@ -522,6 +603,8 @@ pub fn run() {
             import_decks_json,
             export_decks_json,
             list_running_apps,
+            rotate_blender_token,
+            open_blender_addon_folder,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Touch Deck desktop application");
@@ -530,6 +613,11 @@ pub fn run() {
         if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
             let state: State<'_, AppState> = app_handle.state();
             state.watcher.stop();
+            if let Ok(g) = state.blender_bridge.lock()
+                && let Some(ref br) = *g
+            {
+                br.stop();
+            }
             state.stop_server();
             state.hotkey.stop();
         }

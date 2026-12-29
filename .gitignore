@@ -53,6 +53,9 @@ mobile/windows/flutter/ephemeral/
 __pycache__/
 *.py[cod]
 .venv/
+blender-addon/dist/
+blender-bridge.json
+decks.json
 
 # Local third-party design skills (large ~118 MB; kept local per owner machine)
 .agent/

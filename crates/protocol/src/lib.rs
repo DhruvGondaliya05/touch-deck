@@ -392,4 +392,52 @@ mod tests {
         assert!(validate_exe_path("C:\\Scripts\\run.bat").is_err());
         assert!(validate_exe_path("notepad.exe --arg").is_err());
     }
+
+    #[test]
+    fn blender_nav_cmd_and_state_round_trip() {
+        let nav = BlenderNavMsg {
+            kind: BlenderNavKind::Orbit,
+            epoch: 4,
+            seq: 19,
+            total_a: -120,
+            total_b: 85,
+        };
+        let encoded = encode_blender_nav(nav);
+        assert_eq!(encoded.len(), BLENDER_NAV_LEN);
+        assert_eq!(
+            decode_datagram(&encoded),
+            Ok(DatagramFrame::BlenderNav(nav))
+        );
+
+        let cmd = BlenderCmdMsg {
+            cmd: BlenderCmd::BrushSizeDelta,
+            arg_i16: -6,
+            arg_u8: 0,
+        };
+        let c_enc = encode_blender_cmd(cmd);
+        assert_eq!(c_enc.len(), BLENDER_CMD_LEN);
+        assert_eq!(
+            decode_event_frame(&c_enc),
+            Ok(EventFrame::BlenderCommand(cmd))
+        );
+
+        let state_msg = PhoneDeckSyncMsg::BlenderState {
+            state: BlenderStateInfo {
+                connected: true,
+                version: "5.2.0 LTS".to_string(),
+                mode: "SCULPT".to_string(),
+                workspace: "Sculpting".to_string(),
+                brush_size: 42,
+                brush_strength: 0.65,
+                frame: 12,
+                frame_start: 1,
+                frame_end: 250,
+                ..BlenderStateInfo::default()
+            },
+        };
+        let wire = encode_deck_sync_msg(&state_msg).unwrap();
+        let len = parse_deck_sync_len([wire[0], wire[1], wire[2], wire[3]]).unwrap();
+        let decoded: PhoneDeckSyncMsg = serde_json::from_slice(&wire[4..4 + len]).unwrap();
+        assert_eq!(decoded, state_msg);
+    }
 }

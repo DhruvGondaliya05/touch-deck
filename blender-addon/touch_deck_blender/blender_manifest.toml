@@ -1,0 +1,15 @@
+schema_version = "1.0.0"
+id = "touch_deck_blender"
+version = "0.3.0"
+name = "Touch Deck Bridge"
+tagline = "Live viewport, transform, sculpt & timeline control from Android"
+maintainer = "DhruvGondaliya05 <gondaliyadhruv05@gmail.com>"
+type = "add-on"
+blender_version_min = "5.2.0"
+tags = ["3D View", "Sculpt", "Animation", "System"]
+license = [
+    "SPDX:GPL-3.0-or-later",
+]
+
+[permissions]
+network = "Connects strictly to the local Touch Deck PC app on 127.0.0.1"

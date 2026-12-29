@@ -10,14 +10,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use touch_deck_protocol::{
-    CERT_FP_LEN, ClockEstimator, ControlFrame, DeckTriggerMsg, HEADER_LEN, KeyEventMsg,
-    MAX_CONTROL_FRAME_LEN, MAX_UNICODE_TEXT_BYTES, MediaAction, MouseBtn, MouseButtonMsg,
-    PairRequest, PairStatus, PhoneDeckSyncMsg, PingMsg, PointerEnd, PointerMove, QrPayload,
-    ReconnectHello, ReconnectStatus, RollingWindow, SummaryStats, TriggerPhase, VirtualKey,
-    decode_control_frame, encode_bye, encode_deck_trigger, encode_heartbeat, encode_key_event,
-    encode_media_key, encode_mouse_button, encode_pair_request, encode_ping, encode_pointer_end,
-    encode_pointer_move, encode_reconnect_hello, encode_scroll_end, encode_scroll_move,
-    encode_unicode_text, encode_zoom_step, hex_decode_exact, parse_deck_sync_len,
+    BlenderCmd, BlenderCmdMsg, BlenderNavKind, BlenderNavMsg, CERT_FP_LEN, ClockEstimator,
+    ControlFrame, DeckTriggerMsg, HEADER_LEN, KeyEventMsg, MAX_CONTROL_FRAME_LEN,
+    MAX_UNICODE_TEXT_BYTES, MediaAction, MouseBtn, MouseButtonMsg, PairRequest, PairStatus,
+    PhoneDeckSyncMsg, PingMsg, PointerEnd, PointerMove, QrPayload, ReconnectHello, ReconnectStatus,
+    RollingWindow, SummaryStats, TriggerPhase, VirtualKey, decode_control_frame,
+    encode_blender_cmd, encode_blender_nav, encode_bye, encode_deck_trigger, encode_heartbeat,
+    encode_key_event, encode_media_key, encode_mouse_button, encode_pair_request, encode_ping,
+    encode_pointer_end, encode_pointer_move, encode_reconnect_hello, encode_scroll_end,
+    encode_scroll_move, encode_unicode_text, encode_zoom_step, hex_decode_exact,
+    parse_deck_sync_len,
 };
 
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(500);
@@ -54,6 +56,12 @@ pub struct DeckSyncClientState {
     pub bundle_json: Option<String>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct BlenderClientState {
+    pub version: u64,
+    pub state_json: Option<String>,
+}
+
 enum OutgoingEvent {
     PointerEnd(PointerEnd),
     MouseButton(MouseButtonMsg),
@@ -63,6 +71,7 @@ enum OutgoingEvent {
     MediaKey(MediaAction),
     ZoomStep(i16),
     DeckTrigger(DeckTriggerMsg),
+    BlenderCommand(BlenderCmdMsg),
     Bye,
 }
 
@@ -75,6 +84,7 @@ struct ClientShared {
     last_one_way: Mutex<Option<(i64, u64)>>,
     last_error: Mutex<Option<String>>,
     deck_sync: Mutex<DeckSyncClientState>,
+    blender_state: Mutex<BlenderClientState>,
     fp_short: String,
 }
 
@@ -361,6 +371,7 @@ impl TouchDeckClient {
             last_one_way: Mutex::new(None),
             last_error: Mutex::new(None),
             deck_sync: Mutex::new(DeckSyncClientState::default()),
+            blender_state: Mutex::new(BlenderClientState::default()),
             fp_short,
         });
 
@@ -406,6 +417,9 @@ impl TouchDeckClient {
                         } else {
                             Ok(())
                         }
+                    }
+                    OutgoingEvent::BlenderCommand(cmd) => {
+                        write_framed(&mut ev_send, &encode_blender_cmd(cmd)).await
                     }
                     OutgoingEvent::Bye => {
                         let _ = write_framed(&mut ev_send, &encode_bye()).await;
@@ -499,16 +513,16 @@ impl TouchDeckClient {
                 if sync_recv.read_exact(&mut payload).await.is_err() {
                     break;
                 }
-                if let Ok(msg) = serde_json::from_slice::<PhoneDeckSyncMsg>(&payload)
-                    && let Ok(mut st) = sync_shared.deck_sync.lock()
-                {
+                if let Ok(msg) = serde_json::from_slice::<PhoneDeckSyncMsg>(&payload) {
                     match msg {
                         PhoneDeckSyncMsg::Snapshot {
                             bundle,
                             active_deck_id,
                             active_app,
                         } => {
-                            if let Ok(json) = serde_json::to_string(&bundle) {
+                            if let Ok(mut st) = sync_shared.deck_sync.lock()
+                                && let Ok(json) = serde_json::to_string(&bundle)
+                            {
                                 st.bundle_json = Some(json);
                                 st.active_deck_id = Some(active_deck_id);
                                 st.active_app = active_app;
@@ -519,9 +533,19 @@ impl TouchDeckClient {
                             deck_id,
                             active_app,
                         } => {
-                            st.active_deck_id = Some(deck_id);
-                            st.active_app = active_app;
-                            st.version = st.version.wrapping_add(1);
+                            if let Ok(mut st) = sync_shared.deck_sync.lock() {
+                                st.active_deck_id = Some(deck_id);
+                                st.active_app = active_app;
+                                st.version = st.version.wrapping_add(1);
+                            }
+                        }
+                        PhoneDeckSyncMsg::BlenderState { state } => {
+                            if let Ok(mut bs) = sync_shared.blender_state.lock()
+                                && let Ok(json) = serde_json::to_string(&state)
+                            {
+                                bs.state_json = Some(json);
+                                bs.version = bs.version.wrapping_add(1);
+                            }
                         }
                     }
                 }
@@ -664,6 +688,43 @@ impl TouchDeckClient {
     pub fn deck_sync_state(&self) -> DeckSyncClientState {
         self.shared
             .deck_sync
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    #[inline]
+    pub fn send_blender_nav(
+        &self,
+        kind: BlenderNavKind,
+        epoch: u32,
+        seq: u32,
+        total_a: i32,
+        total_b: i32,
+    ) {
+        let bytes = encode_blender_nav(BlenderNavMsg {
+            kind,
+            epoch,
+            seq,
+            total_a,
+            total_b,
+        });
+        let _ = self.conn.send_datagram(bytes.to_vec().into());
+    }
+
+    pub fn send_blender_command(&self, cmd: BlenderCmd, arg_i16: i16, arg_u8: u8) {
+        let _ = self
+            .event_tx
+            .send(OutgoingEvent::BlenderCommand(BlenderCmdMsg {
+                cmd,
+                arg_i16,
+                arg_u8,
+            }));
+    }
+
+    pub fn blender_state(&self) -> BlenderClientState {
+        self.shared
+            .blender_state
             .lock()
             .map(|g| g.clone())
             .unwrap_or_default()

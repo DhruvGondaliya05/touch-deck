@@ -91,6 +91,117 @@ pub enum MsgTag {
     MediaKey = 18,
     ZoomStep = 19,
     DeckTrigger = 20,
+    BlenderNav = 21,
+    BlenderCommand = 22,
+}
+
+/// Fixed size of a `BlenderNav` loss-tolerant running-total datagram.
+pub const BLENDER_NAV_LEN: usize = HEADER_LEN + 1 + 4 + 4 + 4 + 4; // 22
+
+/// Fixed size of a reliable `BlenderCommand` Stream B frame.
+pub const BLENDER_CMD_LEN: usize = HEADER_LEN + 1 + 2 + 1; // 9
+
+/// Running-total navigation or transform gesture sent over UDP datagrams.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlenderNavKind {
+    Orbit = 0,
+    Pan = 1,
+    Zoom = 2,
+    Transform = 3,
+}
+
+impl BlenderNavKind {
+    pub fn from_u8(v: u8) -> Option<Self> {
+        Some(match v {
+            0 => Self::Orbit,
+            1 => Self::Pan,
+            2 => Self::Zoom,
+            3 => Self::Transform,
+            _ => return None,
+        })
+    }
+}
+
+/// Strict allowlist of discrete commands sent to the Blender 5.2 add-on.
+/// No arbitrary Python strings or shell commands exist anywhere in this protocol.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlenderCmd {
+    SetMode = 1,            // arg_u8: 0=Object, 1=Edit, 2=Sculpt
+    TransformBegin = 2,     // arg_u8: 0=Move, 1=Rotate, 2=Scale; arg_i16: precision*100
+    TransformEnd = 3,       // commits 1 undo step
+    TransformCancel = 4,    // restores pre-gesture snapshot
+    SetAxis = 5,            // arg_u8: 0=Free, 1=X, 2=Y, 3=Z, 4=XY, 5=XZ, 6=YZ
+    SetPrecision = 6,       // arg_i16: precision*100 (10..=200)
+    BrushSizeDelta = 7,     // arg_i16: delta px
+    BrushStrengthDelta = 8, // arg_i16: delta * 100
+    BrushSymmetryX = 9,     // toggle X symmetry
+    FrameDelta = 10,        // arg_i16: delta frames
+    TogglePlay = 11,
+    JumpStart = 12,
+    JumpEnd = 13,
+    ViewPreset = 14, // arg_u8: 0=Front,1=Back,2=Right,3=Left,4=Top,5=Bottom,6=Camera,7=OrthoToggle,8=FrameSelected
+    SaveViewSlot = 15, // arg_u8: 0..3
+    LoadViewSlot = 16, // arg_u8: 0..3
+    Undo = 17,
+    Redo = 18,
+    ToolMenu = 19,
+    AddCube = 20,
+    ExtrudeRegion = 21,
+    Subdivide = 22,
+    ShadeSmoothToggle = 23,
+    XRayToggle = 24,
+}
+
+impl BlenderCmd {
+    pub fn from_u8(v: u8) -> Option<Self> {
+        Some(match v {
+            1 => Self::SetMode,
+            2 => Self::TransformBegin,
+            3 => Self::TransformEnd,
+            4 => Self::TransformCancel,
+            5 => Self::SetAxis,
+            6 => Self::SetPrecision,
+            7 => Self::BrushSizeDelta,
+            8 => Self::BrushStrengthDelta,
+            9 => Self::BrushSymmetryX,
+            10 => Self::FrameDelta,
+            11 => Self::TogglePlay,
+            12 => Self::JumpStart,
+            13 => Self::JumpEnd,
+            14 => Self::ViewPreset,
+            15 => Self::SaveViewSlot,
+            16 => Self::LoadViewSlot,
+            17 => Self::Undo,
+            18 => Self::Redo,
+            19 => Self::ToolMenu,
+            20 => Self::AddCube,
+            21 => Self::ExtrudeRegion,
+            22 => Self::Subdivide,
+            23 => Self::ShadeSmoothToggle,
+            24 => Self::XRayToggle,
+            _ => return None,
+        })
+    }
+}
+
+/// Loss-tolerant running-total navigation / transform datagram for Blender.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BlenderNavMsg {
+    pub kind: BlenderNavKind,
+    pub epoch: u32,
+    pub seq: u32,
+    pub total_a: i32,
+    pub total_b: i32,
+}
+
+/// Reliable discrete command sent to the Blender 5.2 add-on via PC bridge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BlenderCmdMsg {
+    pub cmd: BlenderCmd,
+    pub arg_i16: i16,
+    pub arg_u8: u8,
 }
 
 /// Phase reported by the phone when triggering a PC-defined deck control.
@@ -524,11 +635,12 @@ pub enum ControlFrame {
     Bye,
 }
 
-/// Decoded datagram (loss-tolerant pointer or scroll running total).
+/// Decoded datagram (loss-tolerant pointer, scroll, or Blender nav running total).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DatagramFrame {
     PointerMove(PointerMove),
     ScrollMove(PointerMove),
+    BlenderNav(BlenderNavMsg),
 }
 
 /// Reliable key press/release event.
@@ -558,6 +670,7 @@ pub enum EventFrame {
     MediaKey(MediaAction),
     ZoomStep(i16),
     DeckTrigger(DeckTriggerMsg),
+    BlenderCommand(BlenderCmdMsg),
     Bye,
 }
 
@@ -653,6 +766,19 @@ pub fn decode_pointer_move(bytes: &[u8]) -> Result<PointerMove, ProtocolError> {
 #[inline]
 pub fn decode_datagram(bytes: &[u8]) -> Result<DatagramFrame, ProtocolError> {
     let tag = parse_header(bytes, MAX_DATAGRAM_LEN)?;
+    if tag == MsgTag::BlenderNav as u8 {
+        if bytes.len() != BLENDER_NAV_LEN {
+            return Err(ProtocolError::UnexpectedLength);
+        }
+        let kind = BlenderNavKind::from_u8(bytes[5]).ok_or(ProtocolError::InvalidPayload)?;
+        return Ok(DatagramFrame::BlenderNav(BlenderNavMsg {
+            kind,
+            epoch: read_u32_le(bytes, 6),
+            seq: read_u32_le(bytes, 10),
+            total_a: read_i32_le(bytes, 14),
+            total_b: read_i32_le(bytes, 18),
+        }));
+    }
     if bytes.len() != POINTER_MOVE_LEN {
         return Err(ProtocolError::UnexpectedLength);
     }
@@ -670,6 +796,28 @@ pub fn decode_datagram(bytes: &[u8]) -> Result<DatagramFrame, ProtocolError> {
     } else {
         Err(ProtocolError::UnknownTag(tag))
     }
+}
+
+#[inline]
+pub fn encode_blender_nav(msg: BlenderNavMsg) -> [u8; BLENDER_NAV_LEN] {
+    let mut buf = [0u8; BLENDER_NAV_LEN];
+    write_header(&mut buf, MsgTag::BlenderNav);
+    buf[5] = msg.kind as u8;
+    buf[6..10].copy_from_slice(&msg.epoch.to_le_bytes());
+    buf[10..14].copy_from_slice(&msg.seq.to_le_bytes());
+    buf[14..18].copy_from_slice(&msg.total_a.to_le_bytes());
+    buf[18..22].copy_from_slice(&msg.total_b.to_le_bytes());
+    buf
+}
+
+#[inline]
+pub fn encode_blender_cmd(msg: BlenderCmdMsg) -> [u8; BLENDER_CMD_LEN] {
+    let mut buf = [0u8; BLENDER_CMD_LEN];
+    write_header(&mut buf, MsgTag::BlenderCommand);
+    buf[5] = msg.cmd as u8;
+    buf[6..8].copy_from_slice(&msg.arg_i16.to_le_bytes());
+    buf[8] = msg.arg_u8;
+    buf
 }
 
 #[inline]
@@ -1106,6 +1254,19 @@ pub fn decode_event_frame(bytes: &[u8]) -> Result<EventFrame, ProtocolError> {
                 control_id: control_id.to_string(),
                 phase,
                 value,
+            }))
+        }
+        t if t == MsgTag::BlenderCommand as u8 => {
+            if bytes.len() != BLENDER_CMD_LEN {
+                return Err(ProtocolError::UnexpectedLength);
+            }
+            let cmd = BlenderCmd::from_u8(bytes[5]).ok_or(ProtocolError::InvalidPayload)?;
+            let arg_i16 = i16::from_le_bytes([bytes[6], bytes[7]]);
+            let arg_u8 = bytes[8];
+            Ok(EventFrame::BlenderCommand(BlenderCmdMsg {
+                cmd,
+                arg_i16,
+                arg_u8,
             }))
         }
         t if t == MsgTag::Bye as u8 => {

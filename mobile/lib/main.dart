@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'blender_models.dart';
 import 'deck_models.dart';
 import 'design/tokens.dart';
 import 'pairing_store.dart';
@@ -10,6 +11,7 @@ import 'qr_scanner_screen.dart';
 import 'settings_store.dart';
 import 'src/rust/api.dart' as rust;
 import 'src/rust/frb_generated.dart';
+import 'ui/blender_screen.dart';
 import 'ui/brand_mark.dart';
 import 'ui/deck_screen.dart';
 import 'ui/sheets.dart';
@@ -100,6 +102,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   bool _connecting = false;
   bool _connected = false;
   bool _showDecks = false;
+  bool _showBlender = false;
   bool _showManual = false;
 
   String _phoneName = 'Android Phone';
@@ -113,6 +116,9 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   int _deckVersion = -1;
   String? _activeDeckId;
   String? _activeApp;
+
+  BlenderState _blenderState = const BlenderState();
+  int _blenderVersion = -1;
 
   Map<String, num> _nativeProbe = const {};
   rust.MetricsSnapshot? _metrics;
@@ -365,7 +371,10 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     }
   }
 
-  Future<void> _connectPaired({bool openDecks = false}) async {
+  Future<void> _connectPaired({
+    bool openDecks = false,
+    bool openBlender = false,
+  }) async {
     final blob = _identityBlob;
     final pc = _pairedPc;
     if (blob == null || pc == null) return;
@@ -403,6 +412,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         _connecting = false;
         _connected = true;
         _showDecks = openDecks;
+        _showBlender = openBlender;
       });
     } catch (e) {
       if (!mounted) return;
@@ -437,6 +447,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     setState(() {
       _connected = false;
       _showDecks = false;
+      _showBlender = false;
       _pairingInFlight = false;
       _sasCode = null;
       _metrics = null;
@@ -446,11 +457,21 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   }
 
   Future<void> _openDecks() async {
-    if (mounted) setState(() => _showDecks = true);
+    if (mounted) {
+      setState(() {
+        _showDecks = true;
+        _showBlender = false;
+      });
+    }
   }
 
   Future<void> _openTrackpad() async {
-    if (mounted) setState(() => _showDecks = false);
+    if (mounted) {
+      setState(() {
+        _showDecks = false;
+        _showBlender = false;
+      });
+    }
   }
 
   void _startPolling() {
@@ -458,6 +479,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     _pollTimer = Timer.periodic(const Duration(milliseconds: 250), (_) async {
       final snap = rust.getMetrics();
       final deckSnap = rust.getDeckSyncState();
+      final blSnap = rust.getBlenderState();
       Map<String, num> nativeStats = _nativeProbe;
       try {
         final raw = await _platform.invokeMapMethod<String, num>(
@@ -487,6 +509,11 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         nextActiveDeck = deckSnap.activeDeckId ?? nextActiveDeck;
         nextActiveApp = deckSnap.activeApp;
       }
+      final nextBlVer = blSnap.version.toInt();
+      BlenderState nextBlState = _blenderState;
+      if (nextBlVer != _blenderVersion && blSnap.stateJson != null) {
+        nextBlState = BlenderState.tryParse(blSnap.stateJson);
+      }
       setState(() {
         _metrics = snap;
         _nativeProbe = nativeStats;
@@ -494,6 +521,8 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         _deckBundle = nextBundle;
         _activeDeckId = nextActiveDeck;
         _activeApp = nextActiveApp;
+        _blenderVersion = nextBlVer;
+        _blenderState = nextBlState;
       });
     });
   }
@@ -527,6 +556,17 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     Widget body;
     if (_loading) {
       body = Center(child: CircularProgressIndicator(color: p.signal));
+    } else if (_connected && _showBlender) {
+      body = BlenderScreen(
+        pcName: _pairedPc?.pcName ?? 'PC',
+        palette: p,
+        state: _blenderState,
+        rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
+        haptics: widget.settings.haptics,
+        onBackToHome: () => _disconnect(),
+        onSwitchToTrackpad: _openTrackpad,
+        onToggleOrientation: _toggleOrientation,
+      );
     } else if (_connected && _showDecks) {
       body = DeckScreen(
         pcName: _pairedPc?.pcName ?? 'PC',
@@ -939,6 +979,18 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
                   'Portrait or landscape buttons, dials, sliders & auto-switch',
               palette: p,
               onTap: _connecting ? null : () => _connectPaired(openDecks: true),
+            ),
+            const SizedBox(height: 10),
+            _ModeRow(
+              icon: Icons.view_in_ar_rounded,
+              title: 'Blender 5.2 Control',
+              subtitle: _blenderState.connected
+                  ? 'Connected · ${_blenderState.mode} · Live 3D API'
+                  : 'Direct viewport orbit, sculpt dials, transforms & undo',
+              palette: p,
+              onTap: _connecting
+                  ? null
+                  : () => _connectPaired(openBlender: true),
             ),
             const SizedBox(height: 10),
             _ModeRow(

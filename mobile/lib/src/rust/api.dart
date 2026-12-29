@@ -132,8 +132,56 @@ void sendDeckTrigger({
 DeckSyncSnapshot getDeckSyncState() =>
     RustLib.instance.api.crateApiGetDeckSyncState();
 
+/// Send a loss-tolerant running-total Blender viewport/transform datagram.
+void sendBlenderNav({
+  required int kind,
+  required int epoch,
+  required int seq,
+  required int totalA,
+  required int totalB,
+}) => RustLib.instance.api.crateApiSendBlenderNav(
+  kind: kind,
+  epoch: epoch,
+  seq: seq,
+  totalA: totalA,
+  totalB: totalB,
+);
+
+/// Send a reliable allowlisted Blender command over Stream B.
+void sendBlenderCommand({
+  required int cmdCode,
+  required int argI16,
+  required int argU8,
+}) => RustLib.instance.api.crateApiSendBlenderCommand(
+  cmdCode: cmdCode,
+  argI16: argI16,
+  argU8: argU8,
+);
+
+/// Poll the latest live Blender 5.2 state JSON pushed over Stream C.
+BlenderStateSnapshot getBlenderState() =>
+    RustLib.instance.api.crateApiGetBlenderState();
+
 /// Fetch the latest latency and connection stats snapshot.
 MetricsSnapshot getMetrics() => RustLib.instance.api.crateApiGetMetrics();
+
+class BlenderStateSnapshot {
+  final BigInt version;
+  final String? stateJson;
+
+  const BlenderStateSnapshot({required this.version, this.stateJson});
+
+  @override
+  int get hashCode => version.hashCode ^ stateJson.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BlenderStateSnapshot &&
+          runtimeType == other.runtimeType &&
+          version == other.version &&
+          stateJson == other.stateJson;
+}
 
 class DeckSyncSnapshot {
   final BigInt version;

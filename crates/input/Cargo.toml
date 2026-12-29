@@ -1,0 +1,8 @@
+[package]
+name = "touch-deck-input"
+version = "0.1.0"
+edition = "2024"
+description = "Platform-agnostic input backend trait, fake backend for tests, and future Windows backend"
+
+[lib]
+path = "src/lib.rs"

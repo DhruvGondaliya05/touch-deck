@@ -1,0 +1,8 @@
+[package]
+name = "touch-deck-protocol"
+version = "0.1.0"
+edition = "2024"
+description = "Shared message types, encoding, and protocol versioning for Touch Deck"
+
+[lib]
+path = "src/lib.rs"

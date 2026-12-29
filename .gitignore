@@ -1,6 +1,7 @@
-# Local private spec & agent rules (kept out of GitHub per owner request)
+# Local private spec, product brief & agent rules (kept out of GitHub per owner request)
 AGENTS.md
 SPEC.md
+PRODUCT.md
 
 # Secrets, certificates, keys, and local env files
 .env

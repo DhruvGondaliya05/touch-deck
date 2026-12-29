@@ -1205,7 +1205,6 @@ class _ModKey extends StatelessWidget {
                 Text(
                   label,
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: palette.bodyFont,
                     fontSize: 13,
@@ -1217,7 +1216,6 @@ class _ModKey extends StatelessWidget {
                 Text(
                   sub,
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: palette.monoFont,
                     fontSize: 11,
@@ -1278,17 +1276,19 @@ class _QuickBtn extends StatelessWidget {
                 ],
                 if (hasLabel)
                   Flexible(
-                    child: Text(
-                      label!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontFamily: palette.bodyFont,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: accentText
-                            ? palette.signalText
-                            : palette.textPrimary,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label!,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontFamily: palette.bodyFont,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: accentText
+                              ? palette.signalText
+                              : palette.textPrimary,
+                        ),
                       ),
                     ),
                   ),

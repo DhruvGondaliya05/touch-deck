@@ -47,9 +47,26 @@ impl DeckStore {
         let bundle = if path.exists() {
             let text = std::fs::read_to_string(&path)
                 .map_err(|e| format!("Failed to read decks.json: {e}"))?;
-            let parsed: DeckBundle =
+            let mut parsed: DeckBundle =
                 serde_json::from_str(&text).map_err(|e| format!("Corrupted decks.json: {e}"))?;
             validate_deck_bundle(&parsed)?;
+            // One-time cleanup: remove the legacy pre-M6 "Blender · Edit" starter
+            // deck so Blender has strictly ONE control screen (the live API tab).
+            let before_len = parsed.decks.len();
+            if before_len > 1 {
+                parsed.decks.retain(|d| {
+                    !(d.id == "blender-shortcuts"
+                        && d.name == "Blender · Edit"
+                        && d.app_match.as_deref() == Some("blender.exe")
+                        && d.controls.len() == 10)
+                });
+                if parsed.decks.len() != before_len {
+                    if !parsed.decks.iter().any(|d| d.id == parsed.default_deck_id) {
+                        parsed.default_deck_id = parsed.decks[0].id.clone();
+                    }
+                    let _ = save_bundle_atomic(&path, &parsed);
+                }
+            }
             parsed
         } else {
             let starter = starter_deck_bundle();
@@ -585,130 +602,10 @@ pub fn starter_deck_bundle() -> DeckBundle {
         ],
     };
 
-    let blender = DeckDefinition {
-        id: "blender-shortcuts".to_string(),
-        name: "Blender · Edit".to_string(),
-        app_match: Some("blender.exe".to_string()),
-        auto_switch: true,
-        approved: true,
-        controls: vec![
-            btn(
-                "extrude",
-                "Extrude",
-                "Pulls new geometry out in Blender Edit Mode",
-                0,
-                0,
-                vec![],
-                VirtualKey::KeyE,
-            ),
-            btn(
-                "grab",
-                "Grab",
-                "Moves selected object or vertices",
-                1,
-                0,
-                vec![],
-                VirtualKey::KeyG,
-            ),
-            DeckControl {
-                id: "brush_size".to_string(),
-                label: "Brush Size".to_string(),
-                description: "Adjusts Blender brush radius using [ and ]".to_string(),
-                kind: ControlKind::Dial,
-                col: 2,
-                row: 0,
-                col_span: 1,
-                row_span: 2,
-                action: DeckAction::DialStep {
-                    step: DialStepMode::KeyPair {
-                        dec_mods: vec![],
-                        dec_key: VirtualKey::BracketLeft,
-                        inc_mods: vec![],
-                        inc_key: VirtualKey::BracketRight,
-                    },
-                    unit: "px".to_string(),
-                },
-            },
-            DeckControl {
-                id: "view_zoom".to_string(),
-                label: "Zoom".to_string(),
-                description: "Zooms Blender viewport smoothly".to_string(),
-                kind: ControlKind::Slider,
-                col: 3,
-                row: 0,
-                col_span: 1,
-                row_span: 2,
-                action: DeckAction::DialStep {
-                    step: DialStepMode::Zoom,
-                    unit: "%".to_string(),
-                },
-            },
-            btn(
-                "bevel",
-                "Bevel",
-                "Rounds selected edges inside Blender Edit Mode",
-                0,
-                1,
-                vec![VirtualKey::Ctrl],
-                VirtualKey::KeyB,
-            ),
-            btn(
-                "loop_cut",
-                "Loop Cut",
-                "Adds an edge loop cut across faces",
-                1,
-                1,
-                vec![VirtualKey::Ctrl],
-                VirtualKey::KeyR,
-            ),
-            btn(
-                "inset",
-                "Inset",
-                "Creates an inset border inside selected faces",
-                0,
-                2,
-                vec![],
-                VirtualKey::KeyI,
-            ),
-            btn(
-                "undo",
-                "Undo",
-                "Steps back one edit in Blender",
-                1,
-                2,
-                vec![VirtualKey::Ctrl],
-                VirtualKey::KeyZ,
-            ),
-            DeckControl {
-                id: "xray".to_string(),
-                label: "X-Ray".to_string(),
-                description: "Toggles see-through X-Ray shading in Blender".to_string(),
-                kind: ControlKind::Toggle,
-                col: 2,
-                row: 2,
-                col_span: 1,
-                row_span: 1,
-                action: DeckAction::KeyCombo {
-                    mods: vec![VirtualKey::Alt],
-                    key: VirtualKey::KeyZ,
-                },
-            },
-            btn(
-                "rotate",
-                "Rotate",
-                "Rotates the active selection",
-                3,
-                2,
-                vec![],
-                VirtualKey::KeyR,
-            ),
-        ],
-    };
-
     DeckBundle {
         schema_version: DECK_SCHEMA_VERSION,
         default_deck_id: "desktop".to_string(),
-        decks: vec![desktop, media, editing, blender],
+        decks: vec![desktop, media, editing],
     }
 }
 
@@ -720,10 +617,7 @@ mod tests {
     fn starter_decks_are_valid_and_approved() {
         let store = DeckStore::in_memory();
         validate_deck_bundle(store.bundle()).unwrap();
-        assert_eq!(
-            store.match_deck_for_app(Some("BLENDER.EXE")),
-            "blender-shortcuts"
-        );
+        assert_eq!(store.match_deck_for_app(Some("CODE.EXE")), "editing");
         assert_eq!(store.match_deck_for_app(Some("unknown.exe")), "desktop");
     }
 

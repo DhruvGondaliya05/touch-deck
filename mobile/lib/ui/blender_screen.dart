@@ -405,18 +405,20 @@ class _BlenderScreenState extends State<BlenderScreen> {
               onLongPress();
             },
       child: Container(
-        constraints: const BoxConstraints(minHeight: 42, minWidth: 42),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        constraints: const BoxConstraints(minHeight: 42, minWidth: 38),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
         alignment: Alignment.center,
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontFamily: p.bodyFont,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: active ? p.onSignal : p.textPrimary,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            maxLines: 1,
+            style: TextStyle(
+              fontFamily: p.bodyFont,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: active ? p.onSignal : p.textPrimary,
+            ),
           ),
         ),
       ),
@@ -450,15 +452,18 @@ class _BlenderScreenState extends State<BlenderScreen> {
                   borderRadius: BorderRadius.circular(999),
                 ),
                 alignment: Alignment.center,
-                child: Text(
-                  entry.$2,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: p.bodyFont,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: active ? p.textPrimary : p.textSecondary,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    entry.$2,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontFamily: p.bodyFont,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: active ? p.textPrimary : p.textSecondary,
+                    ),
                   ),
                 ),
               ),
@@ -1161,19 +1166,22 @@ class _BlenderScreenState extends State<BlenderScreen> {
               ),
               const SizedBox(width: 6),
               Flexible(
-                child: Text(
-                  st.connected
-                      ? (st.activeObject.isNotEmpty
-                            ? st.activeObject
-                            : 'Blender ${st.version}')
-                      : 'Blender offline',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: p.bodyFont,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: p.textPrimary,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    st.connected
+                        ? (st.activeObject.isNotEmpty
+                              ? st.activeObject
+                              : 'Blender ${st.version}')
+                        : 'Blender offline',
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontFamily: p.bodyFont,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
                   ),
                 ),
               ),
@@ -1229,14 +1237,6 @@ class _BlenderScreenState extends State<BlenderScreen> {
                         tooltip: 'Switch to portrait',
                         onTap: () => widget.onToggleOrientation(false),
                       ),
-                      const SizedBox(width: 6),
-                      _iconBtn(
-                        p,
-                        icon: Icons.touch_app_outlined,
-                        tooltip: 'Switch to Trackpad',
-                        label: 'Pad',
-                        onTap: widget.onSwitchToTrackpad,
-                      ),
                     ],
                   ),
                 )
@@ -1259,13 +1259,6 @@ class _BlenderScreenState extends State<BlenderScreen> {
                         icon: Icons.screen_rotation_rounded,
                         tooltip: 'Rotate to wide landscape',
                         onTap: () => widget.onToggleOrientation(true),
-                      ),
-                      const SizedBox(width: 6),
-                      _iconBtn(
-                        p,
-                        icon: Icons.touch_app_outlined,
-                        tooltip: 'Switch to Trackpad',
-                        onTap: widget.onSwitchToTrackpad,
                       ),
                     ],
                   ),

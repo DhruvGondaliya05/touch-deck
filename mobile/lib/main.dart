@@ -13,6 +13,7 @@ import 'src/rust/api.dart' as rust;
 import 'src/rust/frb_generated.dart';
 import 'ui/blender_screen.dart';
 import 'ui/brand_mark.dart';
+import 'ui/controller_nav.dart';
 import 'ui/deck_screen.dart';
 import 'ui/sheets.dart';
 import 'ui/trackpad_screen.dart';
@@ -565,44 +566,80 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     Widget body;
     if (_loading) {
       body = Center(child: CircularProgressIndicator(color: p.signal));
-    } else if (_connected && _showBlender) {
-      body = BlenderScreen(
-        pcName: _pairedPc?.pcName ?? 'PC',
-        palette: p,
-        state: _blenderState,
-        rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
-        haptics: widget.settings.haptics,
-        onBackToHome: () => _disconnect(),
-        onSwitchToTrackpad: _openTrackpad,
-        onToggleOrientation: _toggleOrientation,
-      );
-    } else if (_connected && _showDecks) {
-      body = DeckScreen(
-        pcName: _pairedPc?.pcName ?? 'PC',
-        palette: p,
-        bundle: _deckBundle,
-        activeDeckId: _activeDeckId,
-        activeApp: _activeApp,
-        rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
-        haptics: widget.settings.haptics,
-        onBackToHome: () => _disconnect(),
-        onSwitchToTrackpad: _openTrackpad,
-        onToggleOrientation: _toggleOrientation,
-        onOpenBlender: _openBlender,
-      );
     } else if (_connected) {
-      body = TrackpadScreen(
-        pcName: _pairedPc?.pcName ?? 'PC',
-        pcFpShort: _pairedPc?.pcFpShort ?? '',
-        palette: p,
-        settings: widget.settings,
-        metrics: _metrics,
-        nativeProbe: _nativeProbe,
-        onSettingsChanged: widget.onSettingsChanged,
-        onDisconnect: () => _disconnect(),
-        onResetProbes: _resetProbes,
-        onToggleOrientation: _toggleOrientation,
-        onOpenDecks: _openDecks,
+      final currentTab = _showBlender
+          ? ControllerTab.blender
+          : (_showDecks ? ControllerTab.decks : ControllerTab.trackpad);
+
+      final Widget activeScreen = _showBlender
+          ? BlenderScreen(
+              pcName: _pairedPc?.pcName ?? 'PC',
+              palette: p,
+              state: _blenderState,
+              rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
+              haptics: widget.settings.haptics,
+              onBackToHome: () => _disconnect(),
+              onSwitchToTrackpad: _openTrackpad,
+              onToggleOrientation: _toggleOrientation,
+            )
+          : (_showDecks
+                ? DeckScreen(
+                    pcName: _pairedPc?.pcName ?? 'PC',
+                    palette: p,
+                    bundle: _deckBundle,
+                    activeDeckId: _activeDeckId,
+                    activeApp: _activeApp,
+                    rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
+                    haptics: widget.settings.haptics,
+                    onBackToHome: () => _disconnect(),
+                    onSwitchToTrackpad: _openTrackpad,
+                    onToggleOrientation: _toggleOrientation,
+                  )
+                : TrackpadScreen(
+                    pcName: _pairedPc?.pcName ?? 'PC',
+                    pcFpShort: _pairedPc?.pcFpShort ?? '',
+                    palette: p,
+                    settings: widget.settings,
+                    metrics: _metrics,
+                    nativeProbe: _nativeProbe,
+                    onSettingsChanged: widget.onSettingsChanged,
+                    onDisconnect: () => _disconnect(),
+                    onResetProbes: _resetProbes,
+                    onToggleOrientation: _toggleOrientation,
+                  ));
+
+      body = LayoutBuilder(
+        builder: (context, constraints) {
+          final isLandscape = constraints.maxWidth > constraints.maxHeight;
+          final nav = ControllerNavBar(
+            current: currentTab,
+            palette: p,
+            isLandscape: isLandscape,
+            blenderConnected: _blenderState.connected,
+            haptics: widget.settings.haptics,
+            onSelect: (tab) {
+              if (tab == ControllerTab.trackpad) _openTrackpad();
+              if (tab == ControllerTab.decks) _openDecks();
+              if (tab == ControllerTab.blender) _openBlender();
+            },
+          );
+          if (isLandscape) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                nav,
+                Expanded(child: activeScreen),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: activeScreen),
+              nav,
+            ],
+          );
+        },
       );
     } else if (_pairingInFlight) {
       body = _buildWaitingScreen(p);

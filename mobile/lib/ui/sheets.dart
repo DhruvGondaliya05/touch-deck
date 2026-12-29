@@ -70,7 +70,7 @@ class _SettingsSheetBodyState extends State<_SettingsSheetBody> {
             borderRadius: BorderRadius.circular(p.controlRadius),
             onTap: () => _update(_s.copyWith(themeId: id)),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 9),
               child: Row(
                 children: [
                   Container(
@@ -81,16 +81,22 @@ class _SettingsSheetBodyState extends State<_SettingsSheetBody> {
                       shape: BoxShape.circle,
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 7),
                   Expanded(
-                    child: Text(
-                      id.displayName,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontFamily: p.bodyFont,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: p.textPrimary,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          id.displayName,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontFamily: p.bodyFont,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: p.textPrimary,
+                          ),
+                        ),
                       ),
                     ),
                   ),

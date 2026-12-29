@@ -336,36 +336,40 @@ class _DeckKeyTileState extends State<DeckKeyTile> {
           borderRadius: BorderRadius.circular(p.controlRadius),
           border: Border.all(color: borderColor, width: _peeking ? 2.0 : 1.0),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
               widget.control.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              maxLines: 2,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontFamily: p.bodyFont,
-                fontSize: 13.5,
+                fontSize: 13,
+                height: 1.15,
                 fontWeight: FontWeight.w600,
                 color: fg,
               ),
             ),
             const SizedBox(height: 2),
-            Text(
-              widget.blocked
-                  ? 'Approve on PC'
-                  : (widget.control.kind == DeckControlKind.toggle
-                        ? (widget.active ? 'ON' : widget.control.shortcutLabel)
-                        : widget.control.shortcutLabel),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: p.monoFont,
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: isLit ? p.onSignal : p.textSecondary,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                widget.blocked
+                    ? 'Approve on PC'
+                    : (widget.control.kind == DeckControlKind.toggle
+                          ? (widget.active
+                                ? 'ON'
+                                : widget.control.shortcutLabel)
+                          : widget.control.shortcutLabel),
+                maxLines: 1,
+                style: TextStyle(
+                  fontFamily: p.monoFont,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: isLit ? p.onSignal : p.textSecondary,
+                ),
               ),
             ),
           ],
@@ -457,15 +461,17 @@ class _RotaryDialWidgetState extends State<RotaryDialWidget> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              widget.control.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: p.bodyFont,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: p.textSecondary,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                widget.control.label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontFamily: p.bodyFont,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: p.textSecondary,
+                ),
               ),
             ),
             Expanded(
@@ -481,14 +487,17 @@ class _RotaryDialWidgetState extends State<RotaryDialWidget> {
                 ),
               ),
             ),
-            Text(
-              readout,
-              maxLines: 1,
-              style: TextStyle(
-                fontFamily: p.monoFont,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: p.textPrimary,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                readout,
+                maxLines: 1,
+                style: TextStyle(
+                  fontFamily: p.monoFont,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: p.textPrimary,
+                ),
               ),
             ),
           ],
@@ -580,7 +589,6 @@ class _VerticalFaderWidgetState extends State<VerticalFaderWidget> {
             Text(
               widget.control.label,
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontFamily: p.bodyFont,
                 fontSize: 12,

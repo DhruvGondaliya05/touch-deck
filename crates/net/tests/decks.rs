@@ -58,30 +58,26 @@ async fn deck_sync_auto_switch_triggers_and_approval_gate() {
     let st = client.deck_sync_state();
     assert_eq!(st.active_deck_id.as_deref(), Some("desktop"));
     let initial_json = st.bundle_json.unwrap();
-    assert!(initial_json.contains("blender-shortcuts"));
+    assert!(initial_json.contains("\"editing\""));
 
     // 2. Active-app watcher notification pushes ActiveDeckChanged over Stream C.
-    server.notify_active_app(Some("blender.exe".to_string()));
+    server.notify_active_app(Some("code.exe".to_string()));
     assert!(
         wait_for(Duration::from_secs(2), || {
-            client.deck_sync_state().active_deck_id.as_deref() == Some("blender-shortcuts")
+            client.deck_sync_state().active_deck_id.as_deref() == Some("editing")
         })
         .await
     );
 
     // 3. KeyCombo, DialStep, and Media triggers run on FakeInputBackend.
-    client.send_deck_trigger("blender-shortcuts", "bevel", TriggerPhase::Tap, 0);
-    client.send_deck_trigger("blender-shortcuts", "brush_size", TriggerPhase::Delta, 2);
+    client.send_deck_trigger("editing", "comment", TriggerPhase::Tap, 0);
+    client.send_deck_trigger("desktop", "scroll_fader", TriggerPhase::Delta, 2);
     client.send_deck_trigger("media", "play_pause", TriggerPhase::Tap, 0);
     assert!(
         wait_for(Duration::from_secs(2), || {
             server.with_backend(|b| {
-                b.key_events.iter().any(|&(k, d)| k == InputKey::KeyB && d)
-                    && b.key_events
-                        .iter()
-                        .filter(|&&(k, d)| k == InputKey::BracketRight && d)
-                        .count()
-                        == 2
+                b.key_events.iter().any(|&(k, d)| k == InputKey::Slash && d)
+                    && b.scrolls.iter().any(|&(_, dy)| dy == 240)
                     && b.media_events.contains(&InputMediaKey::PlayPause)
             })
         })

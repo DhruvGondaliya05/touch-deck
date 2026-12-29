@@ -115,8 +115,56 @@ void sendMediaKey({required int actionCode}) =>
 void sendZoomStep({required int delta}) =>
     RustLib.instance.api.crateApiSendZoomStep(delta: delta);
 
+/// Trigger a PC-defined, approved deck control strictly by ID (never passes paths or commands).
+void sendDeckTrigger({
+  required String deckId,
+  required String controlId,
+  required int phase,
+  required int value,
+}) => RustLib.instance.api.crateApiSendDeckTrigger(
+  deckId: deckId,
+  controlId: controlId,
+  phase: phase,
+  value: value,
+);
+
+/// Poll the latest Stream C deck sync state (decode JSON only when `version` changes).
+DeckSyncSnapshot getDeckSyncState() =>
+    RustLib.instance.api.crateApiGetDeckSyncState();
+
 /// Fetch the latest latency and connection stats snapshot.
 MetricsSnapshot getMetrics() => RustLib.instance.api.crateApiGetMetrics();
+
+class DeckSyncSnapshot {
+  final BigInt version;
+  final String? activeDeckId;
+  final String? activeApp;
+  final String? bundleJson;
+
+  const DeckSyncSnapshot({
+    required this.version,
+    this.activeDeckId,
+    this.activeApp,
+    this.bundleJson,
+  });
+
+  @override
+  int get hashCode =>
+      version.hashCode ^
+      activeDeckId.hashCode ^
+      activeApp.hashCode ^
+      bundleJson.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DeckSyncSnapshot &&
+          runtimeType == other.runtimeType &&
+          version == other.version &&
+          activeDeckId == other.activeDeckId &&
+          activeApp == other.activeApp &&
+          bundleJson == other.bundleJson;
+}
 
 class MetricsSnapshot {
   final bool connected;

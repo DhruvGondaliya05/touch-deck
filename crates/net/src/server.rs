@@ -8,6 +8,7 @@
 //! - Removing a device disconnects it immediately and calls `release_all()`.
 
 use crate::auth::RateLimiter;
+use crate::deck_store::{DeckStore, ImportDecksResult};
 use crate::identity::{
     DeviceIdentity, compute_sas_code, compute_sha256_fp, format_sas_code, format_short_fp,
 };
@@ -17,19 +18,22 @@ use crate::trust_store::{PairedDevice, TrustStore};
 use quinn::{Connection, Endpoint, RecvStream, SendStream};
 use rustls::pki_types::CertificateDer;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::{Notify, broadcast, oneshot};
 use touch_deck_input::{InputBackend, InputKey, InputMediaKey, InputMouseButton};
 use touch_deck_protocol::{
-    CERT_FP_LEN, ControlFrame, DatagramFrame, EventFrame, HEADER_LEN, MAX_CONTROL_FRAME_LEN,
-    MAX_DATAGRAM_LEN, MediaAction, MouseBtn, PROTOCOL_VERSION, PairReply, PairStatus,
-    PointerTracker, PongMsg, QrPayload, ReconnectReply, ReconnectStatus, RollingWindow,
-    SummaryStats, TrackerUpdate, VirtualKey, decode_control_frame, decode_datagram,
-    decode_event_frame, encode_pair_reply, encode_pong, encode_reconnect_reply, hex_encode,
-    parse_raw_version,
+    CERT_FP_LEN, ControlFrame, DatagramFrame, DeckAction, DeckBundle, DeckTriggerMsg, DialStepMode,
+    EventFrame, HEADER_LEN, LaunchTarget, MAX_CONTROL_FRAME_LEN, MAX_DATAGRAM_LEN, MediaAction,
+    MouseBtn, PROTOCOL_VERSION, PairReply, PairStatus, PhoneDeckSyncMsg, PointerTracker, PongMsg,
+    QrPayload, ReconnectReply, ReconnectStatus, RollingWindow, SummaryStats, TrackerUpdate,
+    TriggerPhase, VirtualKey, decode_control_frame, decode_datagram, decode_event_frame,
+    encode_deck_sync_msg, encode_pair_reply, encode_pong, encode_reconnect_reply, hex_encode,
+    parse_raw_version, to_phone_bundle,
 };
+
+pub type LaunchHandler = Arc<dyn Fn(&LaunchTarget) -> Result<(), String> + Send + Sync>;
 
 pub const DEFAULT_PORT: u16 = 47830;
 pub const HEARTBEAT_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -91,6 +95,13 @@ struct SharedState<B: InputBackend + Send + 'static> {
     disconnect_notify: Notify,
     stop_notify: Notify,
     trust_store: Arc<Mutex<TrustStore>>,
+    deck_store: Arc<Mutex<DeckStore>>,
+    active_deck_id: Mutex<String>,
+    active_app: Mutex<Option<String>>,
+    seq_cancel_gen: Arc<AtomicU64>,
+    sync_tx: broadcast::Sender<Vec<u8>>,
+    launch_handler: LaunchHandler,
+    last_launch_error: Mutex<Option<String>>,
     pairing_session: Mutex<Option<PairingSession>>,
     pending_approval: Mutex<Option<ApprovalSlot>>,
     active_client_fp: Mutex<Option<String>>,
@@ -119,6 +130,33 @@ impl<B: InputBackend + Send + 'static> SharedState<B> {
     fn close_pairing_flag(&self) {
         self.pairing_open.store(false, Ordering::SeqCst);
     }
+
+    fn snapshot_frame(&self) -> Option<Vec<u8>> {
+        let phone_bundle = self
+            .deck_store
+            .lock()
+            .ok()
+            .map(|s| to_phone_bundle(s.bundle()))?;
+        let active_deck_id = self
+            .active_deck_id
+            .lock()
+            .ok()
+            .map(|g| g.clone())
+            .unwrap_or_else(|| phone_bundle.default_deck_id.clone());
+        let active_app = self.active_app.lock().ok().and_then(|g| g.clone());
+        encode_deck_sync_msg(&PhoneDeckSyncMsg::Snapshot {
+            bundle: phone_bundle,
+            active_deck_id,
+            active_app,
+        })
+        .ok()
+    }
+
+    fn broadcast_snapshot(&self) {
+        if let Some(frame) = self.snapshot_frame() {
+            let _ = self.sync_tx.send(frame);
+        }
+    }
 }
 
 /// Handle to a running Touch Deck mTLS server.
@@ -132,7 +170,7 @@ pub struct TouchDeckServer<B: InputBackend + Send + 'static> {
 }
 
 impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
-    /// Start listening on `bind_ip:port` using the given persistent identity and trust store.
+    /// Start listening on `bind_ip:port` using default in-memory starter decks.
     pub fn start(
         bind_ip: Ipv4Addr,
         port: u16,
@@ -141,7 +179,35 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
         trust_store: TrustStore,
         backend: B,
     ) -> Result<Self, String> {
+        let noop: LaunchHandler = Arc::new(|_| Ok(()));
+        Self::start_with_decks(
+            bind_ip,
+            port,
+            pc_name,
+            identity,
+            trust_store,
+            DeckStore::in_memory(),
+            noop,
+            backend,
+        )
+    }
+
+    /// Start listening with a persistent `DeckStore` and safe `LaunchHandler`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_with_decks(
+        bind_ip: Ipv4Addr,
+        port: u16,
+        pc_name: String,
+        identity: DeviceIdentity,
+        trust_store: TrustStore,
+        deck_store: DeckStore,
+        launch_handler: LaunchHandler,
+        backend: B,
+    ) -> Result<Self, String> {
         let trust_arc = Arc::new(Mutex::new(trust_store));
+        let default_deck = deck_store.bundle().default_deck_id.clone();
+        let deck_arc = Arc::new(Mutex::new(deck_store));
+        let (sync_tx, _sync_rx) = broadcast::channel(16);
         let pairing_open = Arc::new(AtomicBool::new(false));
         let server_config =
             build_server_config(&identity, Arc::clone(&trust_arc), Arc::clone(&pairing_open))?;
@@ -172,6 +238,13 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
             disconnect_notify: Notify::new(),
             stop_notify: Notify::new(),
             trust_store: trust_arc,
+            deck_store: deck_arc,
+            active_deck_id: Mutex::new(default_deck),
+            active_app: Mutex::new(None),
+            seq_cancel_gen: Arc::new(AtomicU64::new(0)),
+            sync_tx,
+            launch_handler,
+            last_launch_error: Mutex::new(None),
             pairing_session: Mutex::new(None),
             pending_approval: Mutex::new(None),
             active_client_fp: Mutex::new(None),
@@ -330,11 +403,123 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
     pub fn set_paused(&self, paused: bool) {
         self.shared.paused.store(paused, Ordering::SeqCst);
         if paused {
+            self.shared.seq_cancel_gen.fetch_add(1, Ordering::SeqCst);
             self.shared.release_all_now();
         }
         if let Ok(mut tel) = self.shared.telemetry.lock() {
             tel.paused = paused;
         }
+    }
+
+    pub fn get_decks(&self) -> DeckBundle {
+        self.shared
+            .deck_store
+            .lock()
+            .map(|s| s.bundle_cloned())
+            .unwrap_or_else(|_| crate::deck_store::starter_deck_bundle())
+    }
+
+    pub fn save_decks(&self, next: DeckBundle) -> Result<DeckBundle, String> {
+        let saved = self
+            .shared
+            .deck_store
+            .lock()
+            .map_err(|_| "deck store lock poisoned".to_string())?
+            .replace_bundle(next)?;
+        if let Ok(mut active) = self.shared.active_deck_id.lock()
+            && !saved.decks.iter().any(|d| d.id == *active)
+        {
+            *active = saved.default_deck_id.clone();
+        }
+        self.shared.broadcast_snapshot();
+        Ok(saved)
+    }
+
+    pub fn approve_deck(&self, deck_id: &str) -> Result<bool, String> {
+        let ok = self
+            .shared
+            .deck_store
+            .lock()
+            .map_err(|_| "deck store lock poisoned".to_string())?
+            .approve_deck(deck_id)?;
+        if ok {
+            self.shared.broadcast_snapshot();
+        }
+        Ok(ok)
+    }
+
+    pub fn import_decks_json(&self, raw_json: &str) -> Result<ImportDecksResult, String> {
+        let res = self
+            .shared
+            .deck_store
+            .lock()
+            .map_err(|_| "deck store lock poisoned".to_string())?
+            .import_json(raw_json)?;
+        self.shared.broadcast_snapshot();
+        Ok(res)
+    }
+
+    pub fn export_decks_json(&self, deck_id: Option<&str>) -> Result<String, String> {
+        self.shared
+            .deck_store
+            .lock()
+            .map_err(|_| "deck store lock poisoned".to_string())?
+            .export_json(deck_id)
+    }
+
+    pub fn notify_active_app(&self, exe_name: Option<String>) {
+        let matched = self
+            .shared
+            .deck_store
+            .lock()
+            .ok()
+            .map(|s| s.match_deck_for_app(exe_name.as_deref()));
+        let Some(next_deck) = matched else {
+            return;
+        };
+        let changed = {
+            let mut app_guard = self.shared.active_app.lock().ok();
+            let mut deck_guard = self.shared.active_deck_id.lock().ok();
+            let mut did_change = false;
+            if let Some(ref mut a) = app_guard
+                && **a != exe_name
+            {
+                **a = exe_name.clone();
+                did_change = true;
+            }
+            if let Some(ref mut d) = deck_guard
+                && **d != next_deck
+            {
+                **d = next_deck.clone();
+                did_change = true;
+            }
+            did_change
+        };
+        if changed
+            && let Ok(frame) = encode_deck_sync_msg(&PhoneDeckSyncMsg::ActiveDeckChanged {
+                deck_id: next_deck,
+                active_app: exe_name,
+            })
+        {
+            let _ = self.shared.sync_tx.send(frame);
+        }
+    }
+
+    pub fn active_deck_id(&self) -> String {
+        self.shared
+            .active_deck_id
+            .lock()
+            .ok()
+            .map(|g| g.clone())
+            .unwrap_or_else(|| "desktop".to_string())
+    }
+
+    pub fn take_last_launch_error(&self) -> Option<String> {
+        self.shared
+            .last_launch_error
+            .lock()
+            .ok()
+            .and_then(|mut g| g.take())
     }
 
     pub fn is_paused(&self) -> bool {
@@ -1011,6 +1196,12 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
                             backend.zoom(delta);
                         }
                     }
+                    Ok(EventFrame::DeckTrigger(trig)) => {
+                        if ev_shared.paused.load(Ordering::Relaxed) {
+                            continue;
+                        }
+                        handle_deck_trigger(&ev_shared, trig);
+                    }
                     Ok(EventFrame::Bye) => break,
                     Err(_) => {
                         if let Ok(mut tel) = ev_shared.telemetry.lock() {
@@ -1088,6 +1279,38 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
         }
     });
 
+    // Stream C task: server-initiated PC -> Phone deck sync & active-app switch push.
+    let sync_conn = conn.clone();
+    let sync_shared = Arc::clone(&shared);
+    let mut sync_rx = shared.sync_tx.subscribe();
+    let sync_task = tokio::spawn(async move {
+        let Ok((mut sync_send, _sync_recv)) = sync_conn.open_bi().await else {
+            return;
+        };
+        if let Some(initial) = sync_shared.snapshot_frame()
+            && sync_send.write_all(&initial).await.is_err()
+        {
+            return;
+        }
+        loop {
+            match sync_rx.recv().await {
+                Ok(frame) => {
+                    if sync_send.write_all(&frame).await.is_err() {
+                        break;
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    if let Some(fresh) = sync_shared.snapshot_frame()
+                        && sync_send.write_all(&fresh).await.is_err()
+                    {
+                        break;
+                    }
+                }
+                Err(broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+
     // Heartbeat watchdog + manual disconnect / revoke / stop listener.
     let mut tick = tokio::time::interval(WATCHDOG_INTERVAL);
     loop {
@@ -1111,10 +1334,12 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
     ctrl_task.abort();
     ev_task.abort();
     dg_task.abort();
+    sync_task.abort();
     cleanup_client(&shared);
 }
 
 fn cleanup_client<B: InputBackend + Send + 'static>(shared: &Arc<SharedState<B>>) {
+    shared.seq_cancel_gen.fetch_add(1, Ordering::SeqCst);
     shared.release_all_now();
     if let Ok(mut fp) = shared.active_client_fp.lock() {
         *fp = None;
@@ -1125,6 +1350,165 @@ fn cleanup_client<B: InputBackend + Send + 'static>(shared: &Arc<SharedState<B>>
         tel.client_name = None;
         tel.client_addr = None;
         tel.client_fp_short = None;
+    }
+}
+
+fn tap_combo<B: InputBackend>(backend: &mut B, mods: &[VirtualKey], key: VirtualKey) {
+    for &m in mods {
+        backend.set_key(map_input_key(m), true);
+    }
+    backend.set_key(map_input_key(key), true);
+    backend.set_key(map_input_key(key), false);
+    for &m in mods.iter().rev() {
+        backend.set_key(map_input_key(m), false);
+    }
+}
+
+fn handle_deck_trigger<B: InputBackend + Send + 'static>(
+    shared: &Arc<SharedState<B>>,
+    trig: DeckTriggerMsg,
+) {
+    let found = shared
+        .deck_store
+        .lock()
+        .ok()
+        .and_then(|s| s.find_control(&trig.deck_id, &trig.control_id));
+    let Some((approved, control)) = found else {
+        if let Ok(mut tel) = shared.telemetry.lock() {
+            tel.malformed_dropped += 1;
+        }
+        return;
+    };
+
+    match control.action {
+        DeckAction::KeyCombo { mods, key } => {
+            if let Ok(mut backend) = shared.backend.lock() {
+                match trig.phase {
+                    TriggerPhase::Down => {
+                        for &m in &mods {
+                            backend.set_key(map_input_key(m), true);
+                        }
+                        backend.set_key(map_input_key(key), true);
+                    }
+                    TriggerPhase::Up => {
+                        backend.set_key(map_input_key(key), false);
+                        for &m in mods.iter().rev() {
+                            backend.set_key(map_input_key(m), false);
+                        }
+                    }
+                    _ => tap_combo(&mut *backend, &mods, key),
+                }
+            }
+        }
+        DeckAction::KeySequence { steps } => {
+            if !approved {
+                if let Ok(mut tel) = shared.telemetry.lock() {
+                    tel.malformed_dropped += 1;
+                }
+                return;
+            }
+            let seq_shared = Arc::clone(shared);
+            let cancel_gen = shared.seq_cancel_gen.load(Ordering::SeqCst);
+            tokio::spawn(async move {
+                for step in steps {
+                    if seq_shared.seq_cancel_gen.load(Ordering::SeqCst) != cancel_gen
+                        || seq_shared.paused.load(Ordering::Relaxed)
+                    {
+                        seq_shared.release_all_now();
+                        break;
+                    }
+                    if let Ok(mut backend) = seq_shared.backend.lock() {
+                        tap_combo(&mut *backend, &step.mods, step.key);
+                    }
+                    if step.delay_ms > 0 {
+                        tokio::time::sleep(Duration::from_millis(u64::from(step.delay_ms))).await;
+                    }
+                }
+            });
+        }
+        DeckAction::Media { action } => {
+            let mapped = map_media_key(action);
+            if let Ok(mut backend) = shared.backend.lock() {
+                backend.media_key(mapped);
+            }
+        }
+        DeckAction::DialStep { step, .. } => {
+            let steps = trig.value.clamp(-10, 10);
+            if steps == 0 {
+                return;
+            }
+            if let Ok(mut backend) = shared.backend.lock() {
+                match step {
+                    DialStepMode::ScrollVertical => {
+                        backend.scroll(0, i32::from(steps) * 120);
+                    }
+                    DialStepMode::Zoom => {
+                        backend.zoom(steps * 120);
+                    }
+                    DialStepMode::Volume => {
+                        let act = if steps > 0 {
+                            InputMediaKey::VolumeUp
+                        } else {
+                            InputMediaKey::VolumeDown
+                        };
+                        for _ in 0..steps.unsigned_abs() {
+                            backend.media_key(act);
+                        }
+                    }
+                    DialStepMode::KeyPair {
+                        dec_mods,
+                        dec_key,
+                        inc_mods,
+                        inc_key,
+                    } => {
+                        let (mods, key) = if steps > 0 {
+                            (&inc_mods, inc_key)
+                        } else {
+                            (&dec_mods, dec_key)
+                        };
+                        for _ in 0..steps.unsigned_abs() {
+                            tap_combo(&mut *backend, mods, key);
+                        }
+                    }
+                }
+            }
+        }
+        DeckAction::OpenApp { exe_path, .. } => {
+            if !approved {
+                if let Ok(mut tel) = shared.telemetry.lock() {
+                    tel.malformed_dropped += 1;
+                }
+                return;
+            }
+            let handler = Arc::clone(&shared.launch_handler);
+            let err_shared = Arc::clone(shared);
+            let target = LaunchTarget::App { exe_path };
+            tokio::task::spawn_blocking(move || {
+                if let Err(e) = handler(&target)
+                    && let Ok(mut slot) = err_shared.last_launch_error.lock()
+                {
+                    *slot = Some(e);
+                }
+            });
+        }
+        DeckAction::OpenUrl { url, .. } => {
+            if !approved {
+                if let Ok(mut tel) = shared.telemetry.lock() {
+                    tel.malformed_dropped += 1;
+                }
+                return;
+            }
+            let handler = Arc::clone(&shared.launch_handler);
+            let err_shared = Arc::clone(shared);
+            let target = LaunchTarget::Url { url };
+            tokio::task::spawn_blocking(move || {
+                if let Err(e) = handler(&target)
+                    && let Ok(mut slot) = err_shared.last_launch_error.lock()
+                {
+                    *slot = Some(e);
+                }
+            });
+        }
     }
 }
 
@@ -1149,14 +1533,64 @@ fn map_input_key(key: VirtualKey) -> InputKey {
         VirtualKey::ArrowUp => InputKey::ArrowUp,
         VirtualKey::ArrowDown => InputKey::ArrowDown,
         VirtualKey::KeyA => InputKey::KeyA,
+        VirtualKey::KeyB => InputKey::KeyB,
         VirtualKey::KeyC => InputKey::KeyC,
+        VirtualKey::KeyD => InputKey::KeyD,
+        VirtualKey::KeyE => InputKey::KeyE,
         VirtualKey::KeyF => InputKey::KeyF,
+        VirtualKey::KeyG => InputKey::KeyG,
+        VirtualKey::KeyH => InputKey::KeyH,
+        VirtualKey::KeyI => InputKey::KeyI,
+        VirtualKey::KeyJ => InputKey::KeyJ,
+        VirtualKey::KeyK => InputKey::KeyK,
+        VirtualKey::KeyL => InputKey::KeyL,
+        VirtualKey::KeyM => InputKey::KeyM,
+        VirtualKey::KeyN => InputKey::KeyN,
+        VirtualKey::KeyO => InputKey::KeyO,
+        VirtualKey::KeyP => InputKey::KeyP,
+        VirtualKey::KeyQ => InputKey::KeyQ,
+        VirtualKey::KeyR => InputKey::KeyR,
         VirtualKey::KeyS => InputKey::KeyS,
+        VirtualKey::KeyT => InputKey::KeyT,
+        VirtualKey::KeyU => InputKey::KeyU,
         VirtualKey::KeyV => InputKey::KeyV,
         VirtualKey::KeyW => InputKey::KeyW,
         VirtualKey::KeyX => InputKey::KeyX,
         VirtualKey::KeyY => InputKey::KeyY,
         VirtualKey::KeyZ => InputKey::KeyZ,
+        VirtualKey::Digit0 => InputKey::Digit0,
+        VirtualKey::Digit1 => InputKey::Digit1,
+        VirtualKey::Digit2 => InputKey::Digit2,
+        VirtualKey::Digit3 => InputKey::Digit3,
+        VirtualKey::Digit4 => InputKey::Digit4,
+        VirtualKey::Digit5 => InputKey::Digit5,
+        VirtualKey::Digit6 => InputKey::Digit6,
+        VirtualKey::Digit7 => InputKey::Digit7,
+        VirtualKey::Digit8 => InputKey::Digit8,
+        VirtualKey::Digit9 => InputKey::Digit9,
+        VirtualKey::F1 => InputKey::F1,
+        VirtualKey::F2 => InputKey::F2,
+        VirtualKey::F3 => InputKey::F3,
+        VirtualKey::F4 => InputKey::F4,
+        VirtualKey::F5 => InputKey::F5,
+        VirtualKey::F6 => InputKey::F6,
+        VirtualKey::F7 => InputKey::F7,
+        VirtualKey::F8 => InputKey::F8,
+        VirtualKey::F9 => InputKey::F9,
+        VirtualKey::F10 => InputKey::F10,
+        VirtualKey::F11 => InputKey::F11,
+        VirtualKey::F12 => InputKey::F12,
+        VirtualKey::Minus => InputKey::Minus,
+        VirtualKey::Equal => InputKey::Equal,
+        VirtualKey::BracketLeft => InputKey::BracketLeft,
+        VirtualKey::BracketRight => InputKey::BracketRight,
+        VirtualKey::Backslash => InputKey::Backslash,
+        VirtualKey::Semicolon => InputKey::Semicolon,
+        VirtualKey::Quote => InputKey::Quote,
+        VirtualKey::Comma => InputKey::Comma,
+        VirtualKey::Period => InputKey::Period,
+        VirtualKey::Slash => InputKey::Slash,
+        VirtualKey::Backquote => InputKey::Backquote,
     }
 }
 

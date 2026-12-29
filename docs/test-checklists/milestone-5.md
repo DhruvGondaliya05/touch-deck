@@ -1,0 +1,12 @@
+# Milestone 5 — Real-Device Test Checklist (v0.2)
+
+- [ ] **1. Open Deck Editor on PC:** Run `target\debug\touch-deck-desktop.exe` → click **Deck Editor** in the left sidebar. Confirm `Desktop`, `Media`, `Editing`, and `Blender · Edit` tabs appear cleanly across your theme (Dark & Light).
+- [ ] **2. Connect Android & open Custom Decks:** Install `mobile\build\app\outputs\flutter-apk\app-debug.apk` over your existing app (pairing stays saved). Tap **Custom Decks** on phone Home (or the grid button on Trackpad). Confirm it rotates smoothly into wide landscape and displays your PC decks.
+- [ ] **3. Live drag & drop sync:** On PC, drag a tile to swap or move it to an empty slot, click **Save & Sync**, and verify the phone layout updates within ~1 second.
+- [ ] **4. Safe "Record a button":** Select a button in the PC inspector, click inside the **Record a button** box, press a shortcut (e.g. `Ctrl+Shift+N`), click **Save & Sync**, and tap it on your phone to confirm it runs on your PC.
+- [ ] **5. Auto-switch & Lock deck:** Switch windows on your PC (e.g. click VS Code `code.exe` or Blender `blender.exe`, or set a deck's auto-switch app to `notepad.exe`). Confirm your phone follows automatically when unlocked. Tap **Lock deck** on the phone, switch PC windows again, and confirm the phone stays locked on your chosen deck.
+- [ ] **6. Long-press "Show me" bar:** Press and hold any deck button, dial, or slider on your phone. Confirm the **Show me** bar appears below the grid without covering any tile and without firing the shortcut.
+- [ ] **7. Dials & Sliders:** Drag a Rotary Dial or Vertical Slider up/down on your phone. Confirm live tabular readout updates, crisp tick vibration (if Haptics ON), and real volume/scroll/zoom response on PC.
+- [ ] **8. JSON Export / Import & Approval Gate:** Export a deck via **Export JSON**. Add an **Open Website** (`https://example.com`) or **Key Sequence** action, export it, and re-import it. Confirm the PC forces it disabled behind the plain-English **Approval dialog** until you click **Approve & enable**, then confirm tapping it on your phone works.
+- [ ] **9. Pause safety:** Toggle a key or start a multi-step sequence and press `Ctrl+Alt+Shift+P` on your PC. Confirm input freezes and all held keys release immediately.
+- [ ] **10. Return to Trackpad:** Tap **Pad** in the Deck top bar (or Back) and confirm orientation returns cleanly without stuck rotation.

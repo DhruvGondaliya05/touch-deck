@@ -14,7 +14,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 serde = { workspace = true }
+serde_json = { workspace = true }
 tokio = { workspace = true }
 touch-deck-input = { path = "../../crates/input" }
 touch-deck-net = { path = "../../crates/net" }
+touch-deck-protocol = { path = "../../crates/protocol" }
 windows = { workspace = true }

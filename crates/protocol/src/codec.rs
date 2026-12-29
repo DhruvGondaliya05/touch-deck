@@ -6,6 +6,7 @@
 //! - byte 4: message type tag
 
 use crate::pairing::{MAX_DEVICE_NAME_LEN, PAIR_TOKEN_LEN, sanitize_device_name};
+use serde::{Deserialize, Serialize};
 
 /// Magic bytes prefixing every Touch Deck frame.
 pub const MAGIC: [u8; 2] = *b"TD";
@@ -89,11 +90,37 @@ pub enum MsgTag {
     UnicodeText = 17,
     MediaKey = 18,
     ZoomStep = 19,
+    DeckTrigger = 20,
+}
+
+/// Phase reported by the phone when triggering a PC-defined deck control.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TriggerPhase {
+    Tap = 0,
+    Down = 1,
+    Up = 2,
+    Toggle = 3,
+    Delta = 4,
+}
+
+impl TriggerPhase {
+    pub fn from_u8(v: u8) -> Option<Self> {
+        Some(match v {
+            0 => Self::Tap,
+            1 => Self::Down,
+            2 => Self::Up,
+            3 => Self::Toggle,
+            4 => Self::Delta,
+            _ => return None,
+        })
+    }
 }
 
 /// Safe allowlist of discrete keyboard keys (no arbitrary command execution).
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum VirtualKey {
     Ctrl = 1,
     Shift = 2,
@@ -122,6 +149,56 @@ pub enum VirtualKey {
     KeyX = 36,
     KeyY = 37,
     KeyZ = 38,
+    KeyB = 39,
+    KeyD = 40,
+    KeyE = 41,
+    KeyG = 42,
+    KeyH = 43,
+    KeyI = 44,
+    KeyJ = 45,
+    KeyK = 46,
+    KeyL = 47,
+    KeyM = 48,
+    KeyN = 49,
+    KeyO = 50,
+    KeyP = 51,
+    KeyQ = 52,
+    KeyR = 53,
+    KeyT = 54,
+    KeyU = 55,
+    Digit0 = 60,
+    Digit1 = 61,
+    Digit2 = 62,
+    Digit3 = 63,
+    Digit4 = 64,
+    Digit5 = 65,
+    Digit6 = 66,
+    Digit7 = 67,
+    Digit8 = 68,
+    Digit9 = 69,
+    F1 = 70,
+    F2 = 71,
+    F3 = 72,
+    F4 = 73,
+    F5 = 74,
+    F6 = 75,
+    F7 = 76,
+    F8 = 77,
+    F9 = 78,
+    F10 = 79,
+    F11 = 80,
+    F12 = 81,
+    Minus = 90,
+    Equal = 91,
+    BracketLeft = 92,
+    BracketRight = 93,
+    Backslash = 94,
+    Semicolon = 95,
+    Quote = 96,
+    Comma = 97,
+    Period = 98,
+    Slash = 99,
+    Backquote = 100,
 }
 
 impl VirtualKey {
@@ -154,14 +231,147 @@ impl VirtualKey {
             36 => Self::KeyX,
             37 => Self::KeyY,
             38 => Self::KeyZ,
+            39 => Self::KeyB,
+            40 => Self::KeyD,
+            41 => Self::KeyE,
+            42 => Self::KeyG,
+            43 => Self::KeyH,
+            44 => Self::KeyI,
+            45 => Self::KeyJ,
+            46 => Self::KeyK,
+            47 => Self::KeyL,
+            48 => Self::KeyM,
+            49 => Self::KeyN,
+            50 => Self::KeyO,
+            51 => Self::KeyP,
+            52 => Self::KeyQ,
+            53 => Self::KeyR,
+            54 => Self::KeyT,
+            55 => Self::KeyU,
+            60 => Self::Digit0,
+            61 => Self::Digit1,
+            62 => Self::Digit2,
+            63 => Self::Digit3,
+            64 => Self::Digit4,
+            65 => Self::Digit5,
+            66 => Self::Digit6,
+            67 => Self::Digit7,
+            68 => Self::Digit8,
+            69 => Self::Digit9,
+            70 => Self::F1,
+            71 => Self::F2,
+            72 => Self::F3,
+            73 => Self::F4,
+            74 => Self::F5,
+            75 => Self::F6,
+            76 => Self::F7,
+            77 => Self::F8,
+            78 => Self::F9,
+            79 => Self::F10,
+            80 => Self::F11,
+            81 => Self::F12,
+            90 => Self::Minus,
+            91 => Self::Equal,
+            92 => Self::BracketLeft,
+            93 => Self::BracketRight,
+            94 => Self::Backslash,
+            95 => Self::Semicolon,
+            96 => Self::Quote,
+            97 => Self::Comma,
+            98 => Self::Period,
+            99 => Self::Slash,
+            100 => Self::Backquote,
             _ => return None,
         })
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Ctrl => "Ctrl",
+            Self::Shift => "Shift",
+            Self::Alt => "Alt",
+            Self::Win => "Win",
+            Self::Enter => "Enter",
+            Self::Backspace => "Bksp",
+            Self::Tab => "Tab",
+            Self::Escape => "Esc",
+            Self::Delete => "Del",
+            Self::Space => "Space",
+            Self::Home => "Home",
+            Self::End => "End",
+            Self::PageUp => "PgUp",
+            Self::PageDown => "PgDn",
+            Self::ArrowLeft => "←",
+            Self::ArrowRight => "→",
+            Self::ArrowUp => "↑",
+            Self::ArrowDown => "↓",
+            Self::KeyA => "A",
+            Self::KeyB => "B",
+            Self::KeyC => "C",
+            Self::KeyD => "D",
+            Self::KeyE => "E",
+            Self::KeyF => "F",
+            Self::KeyG => "G",
+            Self::KeyH => "H",
+            Self::KeyI => "I",
+            Self::KeyJ => "J",
+            Self::KeyK => "K",
+            Self::KeyL => "L",
+            Self::KeyM => "M",
+            Self::KeyN => "N",
+            Self::KeyO => "O",
+            Self::KeyP => "P",
+            Self::KeyQ => "Q",
+            Self::KeyR => "R",
+            Self::KeyS => "S",
+            Self::KeyT => "T",
+            Self::KeyU => "U",
+            Self::KeyV => "V",
+            Self::KeyW => "W",
+            Self::KeyX => "X",
+            Self::KeyY => "Y",
+            Self::KeyZ => "Z",
+            Self::Digit0 => "0",
+            Self::Digit1 => "1",
+            Self::Digit2 => "2",
+            Self::Digit3 => "3",
+            Self::Digit4 => "4",
+            Self::Digit5 => "5",
+            Self::Digit6 => "6",
+            Self::Digit7 => "7",
+            Self::Digit8 => "8",
+            Self::Digit9 => "9",
+            Self::F1 => "F1",
+            Self::F2 => "F2",
+            Self::F3 => "F3",
+            Self::F4 => "F4",
+            Self::F5 => "F5",
+            Self::F6 => "F6",
+            Self::F7 => "F7",
+            Self::F8 => "F8",
+            Self::F9 => "F9",
+            Self::F10 => "F10",
+            Self::F11 => "F11",
+            Self::F12 => "F12",
+            Self::Minus => "-",
+            Self::Equal => "=",
+            Self::BracketLeft => "[",
+            Self::BracketRight => "]",
+            Self::Backslash => "\\",
+            Self::Semicolon => ";",
+            Self::Quote => "'",
+            Self::Comma => ",",
+            Self::Period => ".",
+            Self::Slash => "/",
+            Self::Backquote => "`",
+        }
     }
 }
 
 /// Safe media and volume controls.
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MediaAction {
     PlayPause = 1,
     Next = 2,
@@ -328,6 +538,15 @@ pub struct KeyEventMsg {
     pub down: bool,
 }
 
+/// Reliable deck trigger referencing a PC-stored, approved control ID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeckTriggerMsg {
+    pub deck_id: String,
+    pub control_id: String,
+    pub phase: TriggerPhase,
+    pub value: i16,
+}
+
 /// Decoded frame on Stream B (reliable discrete input).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EventFrame {
@@ -338,6 +557,7 @@ pub enum EventFrame {
     UnicodeText(String),
     MediaKey(MediaAction),
     ZoomStep(i16),
+    DeckTrigger(DeckTriggerMsg),
     Bye,
 }
 
@@ -511,6 +731,33 @@ pub fn encode_zoom_step(delta: i16) -> [u8; ZOOM_STEP_LEN] {
     write_header(&mut buf, MsgTag::ZoomStep);
     buf[5..7].copy_from_slice(&delta.to_le_bytes());
     buf
+}
+
+pub fn encode_deck_trigger(msg: &DeckTriggerMsg) -> Result<Vec<u8>, ProtocolError> {
+    if !crate::deck::is_valid_slug(&msg.deck_id) || !crate::deck::is_valid_slug(&msg.control_id) {
+        return Err(ProtocolError::InvalidPayload);
+    }
+    let d_bytes = msg.deck_id.as_bytes();
+    let c_bytes = msg.control_id.as_bytes();
+    let total = HEADER_LEN + 1 + d_bytes.len() + 1 + c_bytes.len() + 1 + 2;
+    if total > MAX_CONTROL_FRAME_LEN {
+        return Err(ProtocolError::Oversized);
+    }
+    let mut buf = vec![0u8; total];
+    write_header(&mut buf, MsgTag::DeckTrigger);
+    let mut off = HEADER_LEN;
+    buf[off] = d_bytes.len() as u8;
+    off += 1;
+    buf[off..off + d_bytes.len()].copy_from_slice(d_bytes);
+    off += d_bytes.len();
+    buf[off] = c_bytes.len() as u8;
+    off += 1;
+    buf[off..off + c_bytes.len()].copy_from_slice(c_bytes);
+    off += c_bytes.len();
+    buf[off] = msg.phase as u8;
+    off += 1;
+    buf[off..off + 2].copy_from_slice(&msg.value.to_le_bytes());
+    Ok(buf)
 }
 
 #[inline]
@@ -822,6 +1069,44 @@ pub fn decode_event_frame(bytes: &[u8]) -> Result<EventFrame, ProtocolError> {
                 return Err(ProtocolError::InvalidPayload);
             }
             Ok(EventFrame::ZoomStep(delta))
+        }
+        t if t == MsgTag::DeckTrigger as u8 => {
+            if bytes.len() < HEADER_LEN + 7 {
+                return Err(ProtocolError::Truncated);
+            }
+            let d_len = usize::from(bytes[HEADER_LEN]);
+            if d_len == 0 || d_len > crate::deck::MAX_ID_LEN {
+                return Err(ProtocolError::InvalidPayload);
+            }
+            let c_len_off = HEADER_LEN + 1 + d_len;
+            if bytes.len() < c_len_off + 4 {
+                return Err(ProtocolError::Truncated);
+            }
+            let c_len = usize::from(bytes[c_len_off]);
+            if c_len == 0 || c_len > crate::deck::MAX_ID_LEN {
+                return Err(ProtocolError::InvalidPayload);
+            }
+            let expected = c_len_off + 1 + c_len + 1 + 2;
+            if bytes.len() != expected {
+                return Err(ProtocolError::UnexpectedLength);
+            }
+            let deck_id = std::str::from_utf8(&bytes[HEADER_LEN + 1..c_len_off])
+                .map_err(|_| ProtocolError::InvalidPayload)?;
+            let control_id = std::str::from_utf8(&bytes[c_len_off + 1..c_len_off + 1 + c_len])
+                .map_err(|_| ProtocolError::InvalidPayload)?;
+            if !crate::deck::is_valid_slug(deck_id) || !crate::deck::is_valid_slug(control_id) {
+                return Err(ProtocolError::InvalidPayload);
+            }
+            let phase_off = c_len_off + 1 + c_len;
+            let phase =
+                TriggerPhase::from_u8(bytes[phase_off]).ok_or(ProtocolError::InvalidPayload)?;
+            let value = i16::from_le_bytes([bytes[phase_off + 1], bytes[phase_off + 2]]);
+            Ok(EventFrame::DeckTrigger(DeckTriggerMsg {
+                deck_id: deck_id.to_string(),
+                control_id: control_id.to_string(),
+                phase,
+                value,
+            }))
         }
         t if t == MsgTag::Bye as u8 => {
             if bytes.len() != BYE_LEN {

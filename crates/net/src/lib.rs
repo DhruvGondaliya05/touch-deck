@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod client;
+pub mod deck_store;
 pub mod identity;
 pub mod mdns;
 pub mod net_info;
@@ -10,7 +11,8 @@ pub mod server;
 pub mod tls;
 pub mod trust_store;
 
-pub use client::{ClientMetrics, PairedPcInfo, TouchDeckClient};
+pub use client::{ClientMetrics, DeckSyncClientState, PairedPcInfo, TouchDeckClient};
+pub use deck_store::{DeckApprovalSummary, DeckStore, ImportDecksResult, starter_deck_bundle};
 #[cfg(not(target_os = "android"))]
 pub use identity::load_or_create_pc_identity;
 pub use identity::{
@@ -21,5 +23,7 @@ pub use identity::{
 pub use mdns::{MDNS_SERVICE_TYPE, MdnsAdvertiser};
 pub use net_info::{candidate_bind_ips, preferred_local_ipv4};
 pub use pairing::{PAIRING_TTL, PairingSession};
-pub use server::{DEFAULT_PORT, PairingQrInfo, PendingApproval, ServerMetrics, TouchDeckServer};
+pub use server::{
+    DEFAULT_PORT, LaunchHandler, PairingQrInfo, PendingApproval, ServerMetrics, TouchDeckServer,
+};
 pub use trust_store::{PairedDevice, TrustStore};

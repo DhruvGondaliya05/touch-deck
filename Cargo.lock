@@ -3847,11 +3847,13 @@ name = "touch-deck-desktop"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tokio",
  "touch-deck-input",
  "touch-deck-net",
+ "touch-deck-protocol",
  "windows",
 ]
 

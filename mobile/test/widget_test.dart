@@ -58,6 +58,7 @@ void main() {
             onDisconnect: () {},
             onResetProbes: () {},
             onToggleOrientation: (toLand) => lastOrientationRequest = toLand,
+            onOpenDecks: () {},
           ),
         ),
       ),

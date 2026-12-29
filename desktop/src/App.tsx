@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { BrandMark } from "./BrandMark";
+import { DeckEditor } from "./DeckEditor";
 import {
   THEME_PACKS,
   type ThemeMode,
@@ -59,10 +60,12 @@ interface DesktopStatus {
   hotkeyError: string | null;
   mdnsActive: boolean;
   mdnsError: string | null;
+  activeDeckId: string;
+  launchError: string | null;
   devices: PairedDevice[];
 }
 
-type NavTab = "home" | "devices" | "settings";
+type NavTab = "home" | "editor" | "devices" | "settings";
 
 const EMPTY_STATUS: DesktopStatus = {
   running: false,
@@ -93,6 +96,8 @@ const EMPTY_STATUS: DesktopStatus = {
   hotkeyError: null,
   mdnsActive: false,
   mdnsError: null,
+  activeDeckId: "desktop",
+  launchError: null,
   devices: [],
 };
 
@@ -423,13 +428,16 @@ export default function App() {
             Home &amp; Pairing
           </button>
 
-          <button type="button" className="nav-btn" disabled title="Custom deck editor arrives in Milestone 5">
+          <button
+            type="button"
+            className={`nav-btn ${tab === "editor" ? "active" : ""}`}
+            onClick={() => setTab("editor")}
+          >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" />
               <rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" />
             </svg>
             Deck Editor
-            <span className="nav-soon">M5</span>
           </button>
 
           <button
@@ -501,9 +509,17 @@ export default function App() {
           </div>
         </header>
 
+        {tab === "editor" ? (
+          <DeckEditor
+            pack={pack}
+            clientConnected={status.connected}
+            clientName={status.clientName}
+          />
+        ) : (
         <main className="content">
           {error && <div className="alert-banner" style={{ marginBottom: 18 }}>{error}</div>}
           {status.hotkeyError && <div className="alert-banner" style={{ marginBottom: 18 }}>{status.hotkeyError}</div>}
+          {status.launchError && <div className="alert-banner" style={{ marginBottom: 18 }}>{status.launchError}</div>}
 
           {tab === "home" && (
             <div className="home-grid">
@@ -728,6 +744,7 @@ export default function App() {
             </div>
           )}
         </main>
+        )}
       </div>
     </div>
   );

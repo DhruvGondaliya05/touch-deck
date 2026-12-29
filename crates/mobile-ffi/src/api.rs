@@ -6,7 +6,7 @@ use tokio::runtime::Runtime;
 use touch_deck_net::{
     TouchDeckClient, deserialize_identity_blob, generate_identity, serialize_identity_blob,
 };
-use touch_deck_protocol::{MediaAction, MouseBtn, VirtualKey};
+use touch_deck_protocol::{MediaAction, MouseBtn, TriggerPhase, VirtualKey};
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static CLIENT: OnceLock<Mutex<Option<TouchDeckClient>>> = OnceLock::new();
@@ -55,6 +55,13 @@ pub struct MetricsSnapshot {
     pub one_way_est_us: i64,
     pub one_way_uncertainty_us: u64,
     pub last_error: Option<String>,
+}
+
+pub struct DeckSyncSnapshot {
+    pub version: u64,
+    pub active_deck_id: Option<String>,
+    pub active_app: Option<String>,
+    pub bundle_json: Option<String>,
 }
 
 /// Generate a fresh persistent phone TLS identity blob (encrypted on Android
@@ -247,6 +254,41 @@ pub fn send_zoom_step(delta: i16) {
         if let Some(client) = guard.as_ref() {
             client.send_zoom_step(delta);
         }
+    }
+}
+
+/// Trigger a PC-defined, approved deck control strictly by ID (never passes paths or commands).
+#[flutter_rust_bridge::frb(sync)]
+pub fn send_deck_trigger(deck_id: String, control_id: String, phase: u8, value: i16) {
+    let Some(parsed_phase) = TriggerPhase::from_u8(phase) else {
+        return;
+    };
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            client.send_deck_trigger(&deck_id, &control_id, parsed_phase, value);
+        }
+    }
+}
+
+/// Poll the latest Stream C deck sync state (decode JSON only when `version` changes).
+#[flutter_rust_bridge::frb(sync)]
+pub fn get_deck_sync_state() -> DeckSyncSnapshot {
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            let st = client.deck_sync_state();
+            return DeckSyncSnapshot {
+                version: st.version,
+                active_deck_id: st.active_deck_id,
+                active_app: st.active_app,
+                bundle_json: st.bundle_json,
+            };
+        }
+    }
+    DeckSyncSnapshot {
+        version: 0,
+        active_deck_id: None,
+        active_app: None,
+        bundle_json: None,
     }
 }
 

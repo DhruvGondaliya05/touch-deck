@@ -1,5 +1,7 @@
+mod app_watcher;
 mod hotkey;
 
+use app_watcher::{AppWatcherHandle, list_visible_apps, safe_launch};
 use hotkey::HotkeyHandle;
 use serde::Serialize;
 use std::net::Ipv4Addr;
@@ -9,9 +11,11 @@ use tauri::{Manager, RunEvent, State};
 use tokio::runtime::Runtime;
 use touch_deck_input::WindowsInputBackend;
 use touch_deck_net::{
-    DEFAULT_PORT, MdnsAdvertiser, PairedDevice, ServerMetrics, TouchDeckServer, TrustStore,
-    candidate_bind_ips, load_or_create_pc_identity, preferred_local_ipv4,
+    DEFAULT_PORT, DeckStore, ImportDecksResult, MdnsAdvertiser, PairedDevice, ServerMetrics,
+    TouchDeckServer, TrustStore, candidate_bind_ips, load_or_create_pc_identity,
+    preferred_local_ipv4,
 };
+use touch_deck_protocol::DeckBundle;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -83,6 +87,8 @@ struct DesktopStatus {
     hotkey_error: Option<String>,
     mdns_active: bool,
     mdns_error: Option<String>,
+    active_deck_id: String,
+    launch_error: Option<String>,
     devices: Vec<PairedDeviceDto>,
 }
 
@@ -92,6 +98,8 @@ impl DesktopStatus {
         hotkey: &HotkeyHandle,
         mdns_active: bool,
         mdns_error: Option<String>,
+        active_deck_id: String,
+        launch_error: Option<String>,
         devices: Vec<PairedDevice>,
     ) -> Self {
         Self {
@@ -128,6 +136,8 @@ impl DesktopStatus {
             hotkey_error: hotkey.error.clone(),
             mdns_active,
             mdns_error,
+            active_deck_id,
+            launch_error,
             devices: devices.into_iter().map(Into::into).collect(),
         }
     }
@@ -141,32 +151,48 @@ struct AppState {
     mdns: Mutex<Option<MdnsAdvertiser>>,
     mdns_error: Mutex<Option<String>>,
     hotkey: HotkeyHandle,
+    watcher: AppWatcherHandle,
 }
 
 impl AppState {
+    fn decks_path(&self) -> PathBuf {
+        self.data_dir.join("decks.json")
+    }
+
     fn start_server_on(&self, ip: Ipv4Addr) -> Result<(), String> {
         self.stop_server();
         let identity = load_or_create_pc_identity(&self.data_dir, &self.pc_name)?;
         let trust_store = TrustStore::load_or_create(self.data_dir.join("devices.json"))?;
+        let deck_store =
+            DeckStore::load_or_create(self.decks_path()).unwrap_or_else(|_| DeckStore::in_memory());
+        let launcher: touch_deck_net::LaunchHandler = Arc::new(safe_launch);
 
         let _guard = self.runtime.enter();
-        let srv = match TouchDeckServer::start(
+        let srv = match TouchDeckServer::start_with_decks(
             ip,
             DEFAULT_PORT,
             self.pc_name.clone(),
             identity.clone(),
             trust_store,
+            deck_store,
+            Arc::clone(&launcher),
             WindowsInputBackend::new(),
         ) {
             Ok(s) => s,
-            Err(_) => TouchDeckServer::start(
-                ip,
-                0,
-                self.pc_name.clone(),
-                identity,
-                TrustStore::load_or_create(self.data_dir.join("devices.json"))?,
-                WindowsInputBackend::new(),
-            )?,
+            Err(_) => {
+                let fallback_decks = DeckStore::load_or_create(self.decks_path())
+                    .unwrap_or_else(|_| DeckStore::in_memory());
+                TouchDeckServer::start_with_decks(
+                    ip,
+                    0,
+                    self.pc_name.clone(),
+                    identity,
+                    TrustStore::load_or_create(self.data_dir.join("devices.json"))?,
+                    fallback_decks,
+                    launcher,
+                    WindowsInputBackend::new(),
+                )?
+            }
         };
 
         let port = srv.local_addr().port();
@@ -206,20 +232,42 @@ impl AppState {
     }
 
     fn status(&self) -> DesktopStatus {
-        let (m, devices) = self
+        let (m, devices, active_deck_id, launch_error) = self
             .server
             .lock()
             .ok()
-            .and_then(|g| g.as_ref().map(|s| (s.metrics(), s.list_devices())))
+            .and_then(|g| {
+                g.as_ref().map(|s| {
+                    (
+                        s.metrics(),
+                        s.list_devices(),
+                        s.active_deck_id(),
+                        s.take_last_launch_error(),
+                    )
+                })
+            })
             .unwrap_or_else(|| {
                 let stored = TrustStore::load_or_create(self.data_dir.join("devices.json"))
                     .map(|s| s.list())
                     .unwrap_or_default();
-                (ServerMetrics::default(), stored)
+                (
+                    ServerMetrics::default(),
+                    stored,
+                    "desktop".to_string(),
+                    None,
+                )
             });
         let mdns_active = self.mdns.lock().map(|g| g.is_some()).unwrap_or(false);
         let mdns_err = self.mdns_error.lock().ok().and_then(|g| g.clone());
-        DesktopStatus::from_metrics(m, &self.hotkey, mdns_active, mdns_err, devices)
+        DesktopStatus::from_metrics(
+            m,
+            &self.hotkey,
+            mdns_active,
+            mdns_err,
+            active_deck_id,
+            launch_error,
+            devices,
+        )
     }
 }
 
@@ -336,6 +384,73 @@ fn get_status(state: State<'_, AppState>) -> DesktopStatus {
     state.status()
 }
 
+#[tauri::command]
+fn get_decks(state: State<'_, AppState>) -> Result<DeckBundle, String> {
+    if let Ok(guard) = state.server.lock()
+        && let Some(srv) = guard.as_ref()
+    {
+        return Ok(srv.get_decks());
+    }
+    Ok(DeckStore::load_or_create(state.decks_path())?.bundle_cloned())
+}
+
+#[tauri::command]
+fn save_decks(bundle: DeckBundle, state: State<'_, AppState>) -> Result<DeckBundle, String> {
+    if let Ok(guard) = state.server.lock()
+        && let Some(srv) = guard.as_ref()
+    {
+        return srv.save_decks(bundle);
+    }
+    let mut store = DeckStore::load_or_create(state.decks_path())?;
+    store.replace_bundle(bundle)
+}
+
+#[tauri::command]
+fn approve_deck(deck_id: String, state: State<'_, AppState>) -> Result<DeckBundle, String> {
+    if let Ok(guard) = state.server.lock()
+        && let Some(srv) = guard.as_ref()
+    {
+        srv.approve_deck(&deck_id)?;
+        return Ok(srv.get_decks());
+    }
+    let mut store = DeckStore::load_or_create(state.decks_path())?;
+    store.approve_deck(&deck_id)?;
+    Ok(store.bundle_cloned())
+}
+
+#[tauri::command]
+fn import_decks_json(
+    raw_json: String,
+    state: State<'_, AppState>,
+) -> Result<ImportDecksResult, String> {
+    if let Ok(guard) = state.server.lock()
+        && let Some(srv) = guard.as_ref()
+    {
+        return srv.import_decks_json(&raw_json);
+    }
+    let mut store = DeckStore::load_or_create(state.decks_path())?;
+    store.import_json(&raw_json)
+}
+
+#[tauri::command]
+fn export_decks_json(
+    deck_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    if let Ok(guard) = state.server.lock()
+        && let Some(srv) = guard.as_ref()
+    {
+        return srv.export_decks_json(deck_id.as_deref());
+    }
+    let store = DeckStore::load_or_create(state.decks_path())?;
+    store.export_json(deck_id.as_deref())
+}
+
+#[tauri::command]
+fn list_running_apps() -> Vec<String> {
+    list_visible_apps()
+}
+
 pub fn run() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -359,6 +474,15 @@ pub fn run() {
         }
     }));
 
+    let watch_slot = Arc::clone(&server_slot);
+    let watcher = AppWatcherHandle::start(Arc::new(move |exe_name| {
+        if let Ok(guard) = watch_slot.lock()
+            && let Some(srv) = guard.as_ref()
+        {
+            srv.notify_active_app(exe_name);
+        }
+    }));
+
     let app = tauri::Builder::default()
         .setup(move |app| {
             let data_dir = app
@@ -373,6 +497,7 @@ pub fn run() {
                 mdns: Mutex::new(None),
                 mdns_error: Mutex::new(None),
                 hotkey,
+                watcher,
             };
             // Auto-start on the primary local IPv4 so paired phones can reconnect immediately.
             let _ = state.start_server_on(preferred_local_ipv4());
@@ -391,6 +516,12 @@ pub fn run() {
             disconnect_client,
             set_paused,
             get_status,
+            get_decks,
+            save_decks,
+            approve_deck,
+            import_decks_json,
+            export_decks_json,
+            list_running_apps,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Touch Deck desktop application");
@@ -398,6 +529,7 @@ pub fn run() {
     app.run(|app_handle, event| {
         if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
             let state: State<'_, AppState> = app_handle.state();
+            state.watcher.stop();
             state.stop_server();
             state.hotkey.stop();
         }

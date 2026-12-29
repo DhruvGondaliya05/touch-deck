@@ -1,11 +1,13 @@
 //! Shared message types, encoding, QR payload, pointer tracking, and latency math.
 
 pub mod codec;
+pub mod deck;
 pub mod pairing;
 pub mod stats;
 pub mod tracker;
 
 pub use codec::*;
+pub use deck::*;
 pub use pairing::*;
 pub use stats::*;
 pub use tracker::*;
@@ -267,5 +269,127 @@ mod tests {
             decode_event_frame(&encode_zoom_step(0)),
             Err(ProtocolError::InvalidPayload)
         );
+    }
+
+    #[test]
+    fn deck_trigger_and_expanded_keys_round_trip() {
+        for key in [
+            VirtualKey::KeyB,
+            VirtualKey::KeyE,
+            VirtualKey::KeyG,
+            VirtualKey::KeyR,
+            VirtualKey::KeyU,
+            VirtualKey::Digit0,
+            VirtualKey::Digit9,
+            VirtualKey::F1,
+            VirtualKey::F12,
+            VirtualKey::BracketLeft,
+            VirtualKey::Slash,
+            VirtualKey::Backquote,
+        ] {
+            let ke = KeyEventMsg { key, down: true };
+            assert_eq!(
+                decode_event_frame(&encode_key_event(ke)),
+                Ok(EventFrame::KeyEvent(ke))
+            );
+        }
+
+        let trig = DeckTriggerMsg {
+            deck_id: "blender-shortcuts".to_string(),
+            control_id: "brush_size".to_string(),
+            phase: TriggerPhase::Delta,
+            value: -2,
+        };
+        let encoded = encode_deck_trigger(&trig).unwrap();
+        assert_eq!(
+            decode_event_frame(&encoded),
+            Ok(EventFrame::DeckTrigger(trig))
+        );
+
+        assert_eq!(
+            encode_deck_trigger(&DeckTriggerMsg {
+                deck_id: "BAD/ID".to_string(),
+                control_id: "ok".to_string(),
+                phase: TriggerPhase::Tap,
+                value: 0,
+            }),
+            Err(ProtocolError::InvalidPayload)
+        );
+    }
+
+    #[test]
+    fn deck_validation_security_and_sanitization() {
+        let mut bundle = DeckBundle {
+            schema_version: DECK_SCHEMA_VERSION,
+            default_deck_id: "main".to_string(),
+            decks: vec![DeckDefinition {
+                id: "main".to_string(),
+                name: "Main".to_string(),
+                app_match: Some("blender.exe".to_string()),
+                auto_switch: true,
+                approved: false,
+                controls: vec![
+                    DeckControl {
+                        id: "open_site".to_string(),
+                        label: "Docs".to_string(),
+                        description: "Opens Blender docs".to_string(),
+                        kind: ControlKind::Button,
+                        col: 0,
+                        row: 0,
+                        col_span: 1,
+                        row_span: 1,
+                        action: DeckAction::OpenUrl {
+                            url: "https://example.com/secret-path".to_string(),
+                            display_name: "Docs".to_string(),
+                        },
+                    },
+                    DeckControl {
+                        id: "open_app".to_string(),
+                        label: "Notepad".to_string(),
+                        description: "Opens Notepad".to_string(),
+                        kind: ControlKind::Button,
+                        col: 1,
+                        row: 0,
+                        col_span: 1,
+                        row_span: 1,
+                        action: DeckAction::OpenApp {
+                            exe_path: "C:\\Windows\\notepad.exe".to_string(),
+                            display_name: "Notepad".to_string(),
+                        },
+                    },
+                ],
+            }],
+        };
+
+        assert!(validate_deck_bundle(&bundle).is_ok());
+        assert!(deck_requires_approval(&bundle.decks[0]));
+
+        // Phone sync JSON must NEVER leak exe_path or url.
+        let phone_json = serde_json::to_string(&to_phone_bundle(&bundle)).unwrap();
+        assert!(!phone_json.contains("notepad.exe"));
+        assert!(!phone_json.contains("secret-path"));
+        assert!(!phone_json.contains("example.com"));
+
+        // Reject overlapping tiles.
+        bundle.decks[0].controls.push(DeckControl {
+            id: "overlap".to_string(),
+            label: "Overlap".to_string(),
+            description: String::new(),
+            kind: ControlKind::Button,
+            col: 1,
+            row: 0,
+            col_span: 1,
+            row_span: 1,
+            action: DeckAction::KeyCombo {
+                mods: vec![],
+                key: VirtualKey::KeyA,
+            },
+        });
+        assert!(validate_deck_bundle(&bundle).is_err());
+
+        assert!(validate_url("javascript:alert(1)").is_err());
+        assert!(validate_url("file:///C:/Windows/System32").is_err());
+        assert!(validate_exe_path("C:\\Scripts\\run.bat").is_err());
+        assert!(validate_exe_path("notepad.exe --arg").is_err());
     }
 }

@@ -10,13 +10,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use touch_deck_protocol::{
-    CERT_FP_LEN, ClockEstimator, ControlFrame, HEADER_LEN, KeyEventMsg, MAX_CONTROL_FRAME_LEN,
-    MAX_UNICODE_TEXT_BYTES, MediaAction, MouseBtn, MouseButtonMsg, PairRequest, PairStatus,
-    PingMsg, PointerEnd, PointerMove, QrPayload, ReconnectHello, ReconnectStatus, RollingWindow,
-    SummaryStats, VirtualKey, decode_control_frame, encode_bye, encode_heartbeat, encode_key_event,
+    CERT_FP_LEN, ClockEstimator, ControlFrame, DeckTriggerMsg, HEADER_LEN, KeyEventMsg,
+    MAX_CONTROL_FRAME_LEN, MAX_UNICODE_TEXT_BYTES, MediaAction, MouseBtn, MouseButtonMsg,
+    PairRequest, PairStatus, PhoneDeckSyncMsg, PingMsg, PointerEnd, PointerMove, QrPayload,
+    ReconnectHello, ReconnectStatus, RollingWindow, SummaryStats, TriggerPhase, VirtualKey,
+    decode_control_frame, encode_bye, encode_deck_trigger, encode_heartbeat, encode_key_event,
     encode_media_key, encode_mouse_button, encode_pair_request, encode_ping, encode_pointer_end,
     encode_pointer_move, encode_reconnect_hello, encode_scroll_end, encode_scroll_move,
-    encode_unicode_text, encode_zoom_step, hex_decode_exact,
+    encode_unicode_text, encode_zoom_step, hex_decode_exact, parse_deck_sync_len,
 };
 
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(500);
@@ -45,6 +46,14 @@ pub struct ClientMetrics {
     pub last_error: Option<String>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct DeckSyncClientState {
+    pub version: u64,
+    pub active_deck_id: Option<String>,
+    pub active_app: Option<String>,
+    pub bundle_json: Option<String>,
+}
+
 enum OutgoingEvent {
     PointerEnd(PointerEnd),
     MouseButton(MouseButtonMsg),
@@ -53,6 +62,7 @@ enum OutgoingEvent {
     UnicodeText(String),
     MediaKey(MediaAction),
     ZoomStep(i16),
+    DeckTrigger(DeckTriggerMsg),
     Bye,
 }
 
@@ -64,6 +74,7 @@ struct ClientShared {
     clock_est: Mutex<ClockEstimator<32>>,
     last_one_way: Mutex<Option<(i64, u64)>>,
     last_error: Mutex<Option<String>>,
+    deck_sync: Mutex<DeckSyncClientState>,
     fp_short: String,
 }
 
@@ -349,6 +360,7 @@ impl TouchDeckClient {
             clock_est: Mutex::new(ClockEstimator::new()),
             last_one_way: Mutex::new(None),
             last_error: Mutex::new(None),
+            deck_sync: Mutex::new(DeckSyncClientState::default()),
             fp_short,
         });
 
@@ -387,6 +399,13 @@ impl TouchDeckClient {
                     }
                     OutgoingEvent::ZoomStep(delta) => {
                         write_framed(&mut ev_send, &encode_zoom_step(delta)).await
+                    }
+                    OutgoingEvent::DeckTrigger(trig) => {
+                        if let Ok(bytes) = encode_deck_trigger(&trig) {
+                            write_framed(&mut ev_send, &bytes).await
+                        } else {
+                            Ok(())
+                        }
                     }
                     OutgoingEvent::Bye => {
                         let _ = write_framed(&mut ev_send, &encode_bye()).await;
@@ -464,12 +483,57 @@ impl TouchDeckClient {
             }
         });
 
+        // Stream C reader: server-initiated PC -> Phone deck sync & active-app switches.
+        let sync_conn = conn.clone();
+        let sync_shared = Arc::clone(&shared);
+        let sync_read_task = tokio::spawn(async move {
+            let Ok((_s, mut sync_recv)) = sync_conn.accept_bi().await else {
+                return;
+            };
+            let mut len_buf = [0u8; 4];
+            while sync_recv.read_exact(&mut len_buf).await.is_ok() {
+                let Ok(len) = parse_deck_sync_len(len_buf) else {
+                    break;
+                };
+                let mut payload = vec![0u8; len];
+                if sync_recv.read_exact(&mut payload).await.is_err() {
+                    break;
+                }
+                if let Ok(msg) = serde_json::from_slice::<PhoneDeckSyncMsg>(&payload)
+                    && let Ok(mut st) = sync_shared.deck_sync.lock()
+                {
+                    match msg {
+                        PhoneDeckSyncMsg::Snapshot {
+                            bundle,
+                            active_deck_id,
+                            active_app,
+                        } => {
+                            if let Ok(json) = serde_json::to_string(&bundle) {
+                                st.bundle_json = Some(json);
+                                st.active_deck_id = Some(active_deck_id);
+                                st.active_app = active_app;
+                                st.version = st.version.wrapping_add(1);
+                            }
+                        }
+                        PhoneDeckSyncMsg::ActiveDeckChanged {
+                            deck_id,
+                            active_app,
+                        } => {
+                            st.active_deck_id = Some(deck_id);
+                            st.active_app = active_app;
+                            st.version = st.version.wrapping_add(1);
+                        }
+                    }
+                }
+            }
+        });
+
         Ok(Self {
             conn,
             endpoint,
             shared,
             event_tx,
-            tasks: vec![ev_task, ctrl_write_task, ctrl_read_task],
+            tasks: vec![ev_task, ctrl_write_task, ctrl_read_task, sync_read_task],
             suppress_heartbeat,
         })
     }
@@ -578,6 +642,31 @@ impl TouchDeckClient {
         if delta != 0 {
             let _ = self.event_tx.send(OutgoingEvent::ZoomStep(delta));
         }
+    }
+
+    pub fn send_deck_trigger(
+        &self,
+        deck_id: &str,
+        control_id: &str,
+        phase: TriggerPhase,
+        value: i16,
+    ) {
+        let _ = self
+            .event_tx
+            .send(OutgoingEvent::DeckTrigger(DeckTriggerMsg {
+                deck_id: deck_id.to_string(),
+                control_id: control_id.to_string(),
+                phase,
+                value,
+            }));
+    }
+
+    pub fn deck_sync_state(&self) -> DeckSyncClientState {
+        self.shared
+            .deck_sync
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
     }
 
     pub fn metrics(&self) -> ClientMetrics {

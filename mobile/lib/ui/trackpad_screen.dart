@@ -24,6 +24,7 @@ class TrackpadScreen extends StatefulWidget {
     required this.onDisconnect,
     required this.onResetProbes,
     required this.onToggleOrientation,
+    this.onOpenDecks,
   });
 
   final String pcName;
@@ -36,6 +37,7 @@ class TrackpadScreen extends StatefulWidget {
   final VoidCallback onDisconnect;
   final VoidCallback onResetProbes;
   final ValueChanged<bool> onToggleOrientation;
+  final VoidCallback? onOpenDecks;
 
   @override
   State<TrackpadScreen> createState() => _TrackpadScreenState();
@@ -492,7 +494,36 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          if (widget.onOpenDecks != null) ...[
+            const SizedBox(width: 6),
+            Tooltip(
+              message: 'Open Custom Decks (landscape)',
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: Material(
+                  color: p.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(p.buttonRadius),
+                    side: BorderSide(color: p.borderControl),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(p.buttonRadius),
+                    onTap: () {
+                      _haptic();
+                      widget.onOpenDecks!();
+                    },
+                    child: Icon(
+                      Icons.grid_view_rounded,
+                      size: 19,
+                      color: p.signalText,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(width: 6),
           Tooltip(
             message: isLandscape
                 ? 'Switch to portrait'
@@ -523,7 +554,7 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           SizedBox(
             width: 48,
             height: 48,

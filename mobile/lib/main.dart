@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'deck_models.dart';
 import 'design/tokens.dart';
 import 'pairing_store.dart';
 import 'qr_scanner_screen.dart';
@@ -10,6 +11,7 @@ import 'settings_store.dart';
 import 'src/rust/api.dart' as rust;
 import 'src/rust/frb_generated.dart';
 import 'ui/brand_mark.dart';
+import 'ui/deck_screen.dart';
 import 'ui/sheets.dart';
 import 'ui/trackpad_screen.dart';
 
@@ -90,12 +92,14 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     with WidgetsBindingObserver {
   static const _platform = MethodChannel('touch_deck/platform');
   final _store = PairingStore();
+  final _deckCache = DeckCacheStore();
   final _manualAddrController = TextEditingController();
 
   bool _loading = true;
   bool _pairingInFlight = false;
   bool _connecting = false;
   bool _connected = false;
+  bool _showDecks = false;
   bool _showManual = false;
 
   String _phoneName = 'Android Phone';
@@ -104,6 +108,11 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   String? _mdnsAddr;
   String? _sasCode;
   String? _error;
+
+  PhoneDeckBundle? _deckBundle;
+  int _deckVersion = -1;
+  String? _activeDeckId;
+  String? _activeApp;
 
   Map<String, num> _nativeProbe = const {};
   rust.MetricsSnapshot? _metrics;
@@ -166,11 +175,14 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       }
     }
     final pc = await _store.loadPairedPc();
+    final cachedDecks = await _deckCache.load();
     if (!mounted) return;
     setState(() {
       _phoneName = name;
       _identityBlob = blob;
       _pairedPc = pc;
+      _deckBundle = cachedDecks;
+      _activeDeckId = cachedDecks?.defaultDeckId;
       if (pc != null) _manualAddrController.text = pc.lastAddr;
       _loading = false;
     });
@@ -353,7 +365,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     }
   }
 
-  Future<void> _connectPaired() async {
+  Future<void> _connectPaired({bool openDecks = false}) async {
     final blob = _identityBlob;
     final pc = _pairedPc;
     if (blob == null || pc == null) return;
@@ -384,12 +396,16 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       await _acquireDeviceLocks();
       await _resetProbes();
       _startPolling();
+      if (openDecks) {
+        await _setLandscape(true);
+      }
       if (!mounted) return;
       setState(() {
         _pairedPc = updated;
         _manualAddrController.text = updated.lastAddr;
         _connecting = false;
         _connected = true;
+        _showDecks = openDecks;
       });
     } catch (e) {
       if (!mounted) return;
@@ -423,6 +439,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     if (!mounted) return;
     setState(() {
       _connected = false;
+      _showDecks = false;
       _pairingInFlight = false;
       _sasCode = null;
       _metrics = null;
@@ -431,10 +448,32 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     if (_pairedPc != null) _startMdns();
   }
 
+  Future<void> _setLandscape(bool landscape) async {
+    if (landscape) {
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    } else {
+      await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    }
+  }
+
+  Future<void> _openDecks() async {
+    await _setLandscape(true);
+    if (mounted) setState(() => _showDecks = true);
+  }
+
+  Future<void> _openTrackpad() async {
+    await _setLandscape(false);
+    if (mounted) setState(() => _showDecks = false);
+  }
+
   void _startPolling() {
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(milliseconds: 250), (_) async {
       final snap = rust.getMetrics();
+      final deckSnap = rust.getDeckSyncState();
       Map<String, num> nativeStats = _nativeProbe;
       try {
         final raw = await _platform.invokeMapMethod<String, num>(
@@ -449,9 +488,28 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         _disconnect(reason: snap.lastError ?? 'Disconnected from PC.');
         return;
       }
+      final nextVer = deckSnap.version.toInt();
+      PhoneDeckBundle? nextBundle = _deckBundle;
+      String? nextActiveDeck = _activeDeckId;
+      String? nextActiveApp = _activeApp;
+      if (nextVer != _deckVersion) {
+        if (deckSnap.bundleJson != null && deckSnap.bundleJson!.isNotEmpty) {
+          final parsed = PhoneDeckBundle.tryParse(deckSnap.bundleJson);
+          if (parsed != null) {
+            nextBundle = parsed;
+            _deckCache.saveRaw(deckSnap.bundleJson!);
+          }
+        }
+        nextActiveDeck = deckSnap.activeDeckId ?? nextActiveDeck;
+        nextActiveApp = deckSnap.activeApp;
+      }
       setState(() {
         _metrics = snap;
         _nativeProbe = nativeStats;
+        _deckVersion = nextVer;
+        _deckBundle = nextBundle;
+        _activeDeckId = nextActiveDeck;
+        _activeApp = nextActiveApp;
       });
     });
   }
@@ -485,6 +543,18 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     Widget body;
     if (_loading) {
       body = Center(child: CircularProgressIndicator(color: p.signal));
+    } else if (_connected && _showDecks) {
+      body = DeckScreen(
+        pcName: _pairedPc?.pcName ?? 'PC',
+        palette: p,
+        bundle: _deckBundle,
+        activeDeckId: _activeDeckId,
+        activeApp: _activeApp,
+        rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
+        haptics: widget.settings.haptics,
+        onBackToHome: () => _disconnect(),
+        onSwitchToTrackpad: _openTrackpad,
+      );
     } else if (_connected) {
       body = TrackpadScreen(
         pcName: _pairedPc?.pcName ?? 'PC',
@@ -497,6 +567,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         onDisconnect: () => _disconnect(),
         onResetProbes: _resetProbes,
         onToggleOrientation: _toggleOrientation,
+        onOpenDecks: _openDecks,
       );
     } else if (_pairingInFlight) {
       body = _buildWaitingScreen(p);
@@ -878,10 +949,10 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
             const SizedBox(height: 10),
             _ModeRow(
               icon: Icons.grid_view_rounded,
-              title: 'Custom Decks (Milestone 5)',
-              subtitle: 'Landscape buttons, dials & Blender auto-switch',
+              title: 'Custom Decks',
+              subtitle: 'Landscape buttons, dials, sliders & app auto-switch',
               palette: p,
-              disabled: true,
+              onTap: _connecting ? null : () => _connectPaired(openDecks: true),
             ),
             const SizedBox(height: 10),
             _ModeRow(

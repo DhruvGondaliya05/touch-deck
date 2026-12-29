@@ -202,6 +202,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     _stopMdns();
     if (_connected) rust.disconnectSession();
     _releaseDeviceLocks();
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     _manualAddrController.dispose();
     super.dispose();
   }
@@ -418,6 +419,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     _sasTimer?.cancel();
     if (widget.initError == null) rust.disconnectSession();
     _releaseDeviceLocks();
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     if (!mounted) return;
     setState(() {
       _connected = false;
@@ -454,6 +456,21 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     });
   }
 
+  Future<void> _toggleOrientation(bool toLandscape) async {
+    if (toLandscape) {
+      // Keep landscape pinned while active so phones with system Auto-rotate OFF
+      // do not snap back to portrait after rotating.
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    } else {
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+      ]);
+    }
+  }
+
   void _openSettings() {
     showSettingsSheet(
       context: context,
@@ -479,6 +496,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         onSettingsChanged: widget.onSettingsChanged,
         onDisconnect: () => _disconnect(),
         onResetProbes: _resetProbes,
+        onToggleOrientation: _toggleOrientation,
       );
     } else if (_pairingInFlight) {
       body = _buildWaitingScreen(p);
@@ -490,6 +508,8 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
 
     return Scaffold(
       backgroundColor: p.bg,
+      // Avoid resizing the trackpad canvas underneath modal keyboard sheets.
+      resizeToAvoidBottomInset: !_connected,
       body: SafeArea(child: body),
     );
   }
@@ -568,106 +588,156 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   }
 
   Widget _buildUnpairedScreen(TouchDeckPalette p) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildTopBar(p),
-          const Spacer(),
-          Text(
-            'Pair your PC',
-            style: TextStyle(
-              fontFamily: p.displayFont,
-              fontSize: 30,
-              fontWeight: FontWeight.w700,
-              color: p.textPrimary,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isLandscape = constraints.maxWidth > constraints.maxHeight;
+        final heading = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Pair your PC',
+              style: TextStyle(
+                fontFamily: p.displayFont,
+                fontSize: isLandscape ? 26 : 30,
+                fontWeight: FontWeight.w700,
+                color: p.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'On your Windows PC, open Touch Deck and click “Show pairing QR code”. Each code expires in 2 minutes and works once.',
+              style: TextStyle(
+                fontFamily: p.bodyFont,
+                fontSize: 14.5,
+                color: p.textSecondary,
+                height: 1.45,
+              ),
+            ),
+            _buildErrorBanner(p),
+          ],
+        );
+        final actions = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: 54,
+              child: FilledButton.icon(
+                onPressed: widget.initError != null ? null : _scanQrAndPair,
+                icon: const Icon(Icons.qr_code_scanner_rounded),
+                label: const Text('Scan QR Code'),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 48,
+              child: OutlinedButton(
+                onPressed: widget.initError != null ? null : _pasteAndPair,
+                child: const Text('Paste pairing text (fallback)'),
+              ),
+            ),
+          ],
+        );
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: (constraints.maxHeight - 40).clamp(0.0, 4000.0),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildTopBar(p),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: isLandscape
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(flex: 6, child: heading),
+                            const SizedBox(width: 24),
+                            Expanded(flex: 5, child: actions),
+                          ],
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            heading,
+                            const SizedBox(height: 24),
+                            actions,
+                          ],
+                        ),
+                ),
+                const SizedBox.shrink(),
+              ],
             ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            'On your Windows PC, open Touch Deck and click “Show pairing QR code”. Each code expires in 2 minutes and works once.',
-            style: TextStyle(
-              fontFamily: p.bodyFont,
-              fontSize: 14.5,
-              color: p.textSecondary,
-              height: 1.45,
-            ),
-          ),
-          _buildErrorBanner(p),
-          const SizedBox(height: 24),
-          SizedBox(
-            height: 54,
-            child: FilledButton.icon(
-              onPressed: widget.initError != null ? null : _scanQrAndPair,
-              icon: const Icon(Icons.qr_code_scanner_rounded),
-              label: const Text('Scan QR Code'),
-            ),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 48,
-            child: OutlinedButton(
-              onPressed: widget.initError != null ? null : _pasteAndPair,
-              child: const Text('Paste pairing text (fallback)'),
-            ),
-          ),
-          const Spacer(),
-        ],
-      ),
+        );
+      },
     );
   }
 
   Widget _buildWaitingScreen(TouchDeckPalette p) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Center(child: CircularProgressIndicator(color: p.signal)),
-          const SizedBox(height: 22),
-          Text(
-            'Waiting for approval on PC…',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontFamily: p.displayFont,
-              fontSize: 21,
-              fontWeight: FontWeight.w700,
-              color: p.textPrimary,
-            ),
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: (constraints.maxHeight - 48).clamp(0.0, 4000.0),
           ),
-          const SizedBox(height: 14),
-          Text(
-            _sasCode ?? 'Checking code…',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 38,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 4,
-              fontFamily: p.monoFont,
-              color: p.signalText,
-            ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(child: CircularProgressIndicator(color: p.signal)),
+              const SizedBox(height: 22),
+              Text(
+                'Waiting for approval on PC…',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: p.displayFont,
+                  fontSize: 21,
+                  fontWeight: FontWeight.w700,
+                  color: p.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                _sasCode ?? 'Checking code…',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 38,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 4,
+                  fontFamily: p.monoFont,
+                  color: p.signalText,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Confirm this 6-digit code matches your PC screen before clicking Allow.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: p.bodyFont,
+                  fontSize: 13.5,
+                  color: p.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 28),
+              SizedBox(
+                height: 48,
+                child: OutlinedButton(
+                  onPressed: () => _disconnect(),
+                  child: const Text('Cancel'),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
-          Text(
-            'Confirm this 6-digit code matches your PC screen before clicking Allow.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontFamily: p.bodyFont,
-              fontSize: 13.5,
-              color: p.textSecondary,
-            ),
-          ),
-          const SizedBox(height: 28),
-          SizedBox(
-            height: 48,
-            child: OutlinedButton(
-              onPressed: () => _disconnect(),
-              child: const Text('Cancel'),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -678,226 +748,241 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         ? 'Found on Wi-Fi · $_mdnsAddr'
         : 'Saved address · ${pc.lastAddr}';
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildTopBar(p),
-          const SizedBox(height: 20),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: p.surface,
-              borderRadius: BorderRadius.circular(p.panelRadius),
-              border: Border.all(color: p.hairline),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isLandscape = constraints.maxWidth > constraints.maxHeight;
+        final pcCard = Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(p.panelRadius),
+            border: Border.all(color: p.hairline),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                pc.pcName,
+                style: TextStyle(
+                  fontFamily: p.displayFont,
+                  fontSize: 25,
+                  fontWeight: FontWeight.w700,
+                  color: p.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                addrLine,
+                style: TextStyle(
+                  fontFamily: p.bodyFont,
+                  fontSize: 13,
+                  color: foundViaMdns ? p.ok : p.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Pinned key: ${pc.pcFpShort}',
+                style: TextStyle(
+                  fontFamily: p.monoFont,
+                  fontSize: 11.5,
+                  color: p.textSecondary,
+                ),
+              ),
+              if (p.showLinkRail) ...[
+                const SizedBox(height: 14),
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            pc.pcName,
-                            style: TextStyle(
-                              fontFamily: p.displayFont,
-                              fontSize: 25,
-                              fontWeight: FontWeight.w700,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            addrLine,
-                            style: TextStyle(
-                              fontFamily: p.bodyFont,
-                              fontSize: 13,
-                              color: foundViaMdns ? p.ok : p.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Pinned key: ${pc.pcFpShort}',
-                            style: TextStyle(
-                              fontFamily: p.monoFont,
-                              fontSize: 11.5,
-                              color: p.textSecondary,
-                            ),
-                          ),
-                        ],
+                    Text(
+                      'Phone',
+                      style: TextStyle(
+                        fontFamily: p.monoFont,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: Container(height: 2, color: p.signal)),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Text(
+                        'Local Wi-Fi',
+                        style: TextStyle(
+                          fontFamily: p.monoFont,
+                          fontSize: 11.5,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                    ),
+                    Expanded(child: Container(height: 2, color: p.signal)),
+                    const SizedBox(width: 8),
+                    Text(
+                      'PC',
+                      style: TextStyle(
+                        fontFamily: p.monoFont,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: p.textPrimary,
                       ),
                     ),
                   ],
                 ),
-                if (p.showLinkRail) ...[
-                  const SizedBox(height: 14),
+              ],
+              if (_showManual) ...[
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _manualAddrController,
+                  keyboardType: TextInputType.url,
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontFamily: p.monoFont,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: 'Manual PC Address',
+                    hintText: '192.168.29.150:47830',
+                    filled: true,
+                    fillColor: p.well,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(p.controlRadius),
+                    ),
+                  ),
+                ),
+              ],
+              _buildErrorBanner(p),
+              const SizedBox(height: 18),
+              SizedBox(
+                height: 52,
+                child: FilledButton(
+                  onPressed: _connecting ? null : _connectPaired,
+                  child: Text(
+                    _connecting ? 'Connecting…' : 'Connect to ${pc.pcName}',
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+        final secondary = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _ModeRow(
+              icon: Icons.touch_app_outlined,
+              title: 'Trackpad & Keyboard',
+              subtitle: 'Move, scroll, pinch, Unicode typing & media',
+              palette: p,
+              onTap: _connecting ? null : _connectPaired,
+            ),
+            const SizedBox(height: 10),
+            _ModeRow(
+              icon: Icons.grid_view_rounded,
+              title: 'Custom Decks (Milestone 5)',
+              subtitle: 'Landscape buttons, dials & Blender auto-switch',
+              palette: p,
+              disabled: true,
+            ),
+            const SizedBox(height: 10),
+            _ModeRow(
+              icon: Icons.sports_esports_outlined,
+              title: 'Gamepad & Tilt (Milestone 7)',
+              subtitle: 'Xbox 360 layout with rotation sensor',
+              palette: p,
+              disabled: true,
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: p.well,
+                borderRadius: BorderRadius.circular(p.panelRadius),
+                border: Border.all(color: p.hairline),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Row(
                     children: [
-                      Text(
-                        'Phone',
-                        style: TextStyle(
-                          fontFamily: p.monoFont,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: p.textPrimary,
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: p.warn,
+                          shape: BoxShape.circle,
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Expanded(child: Container(height: 2, color: p.signal)),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Text(
-                          'Local Wi-Fi',
-                          style: TextStyle(
-                            fontFamily: p.monoFont,
-                            fontSize: 11.5,
-                            color: p.textSecondary,
-                          ),
-                        ),
-                      ),
-                      Expanded(child: Container(height: 2, color: p.signal)),
-                      const SizedBox(width: 8),
                       Text(
-                        'PC',
+                        'Firewall tip for Public Wi-Fi',
                         style: TextStyle(
-                          fontFamily: p.monoFont,
-                          fontSize: 12,
+                          fontFamily: p.bodyFont,
+                          fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: p.textPrimary,
+                          color: p.warn,
                         ),
                       ),
                     ],
                   ),
-                ],
-                if (_showManual) ...[
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: _manualAddrController,
-                    keyboardType: TextInputType.url,
+                  const SizedBox(height: 5),
+                  Text(
+                    'Windows blocks local connections on “Public” networks by default. Allow Touch Deck UDP port 47830 on your home Wi-Fi if connecting times out.',
                     style: TextStyle(
-                      color: p.textPrimary,
-                      fontFamily: p.monoFont,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: 'Manual PC Address',
-                      hintText: '192.168.29.150:47830',
-                      filled: true,
-                      fillColor: p.well,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(p.controlRadius),
-                      ),
+                      fontFamily: p.bodyFont,
+                      fontSize: 12.5,
+                      color: p.textSecondary,
+                      height: 1.4,
                     ),
                   ),
                 ],
-                _buildErrorBanner(p),
-                const SizedBox(height: 18),
-                SizedBox(
-                  height: 52,
-                  child: FilledButton(
-                    onPressed: _connecting ? null : _connectPaired,
-                    child: Text(
-                      _connecting ? 'Connecting…' : 'Connect to ${pc.pcName}',
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          _ModeRow(
-            icon: Icons.touch_app_outlined,
-            title: 'Trackpad & Keyboard',
-            subtitle: 'Move, scroll, pinch, Unicode typing & media',
-            palette: p,
-            onTap: _connecting ? null : _connectPaired,
-          ),
-          const SizedBox(height: 10),
-          _ModeRow(
-            icon: Icons.grid_view_rounded,
-            title: 'Custom Decks (Milestone 5)',
-            subtitle: 'Landscape buttons, dials & Blender auto-switch',
-            palette: p,
-            disabled: true,
-          ),
-          const SizedBox(height: 10),
-          _ModeRow(
-            icon: Icons.sports_esports_outlined,
-            title: 'Gamepad & Tilt (Milestone 7)',
-            subtitle: 'Xbox 360 layout with rotation sensor',
-            palette: p,
-            disabled: true,
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: p.well,
-              borderRadius: BorderRadius.circular(p.panelRadius),
-              border: Border.all(color: p.hairline),
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: () => setState(() => _showManual = !_showManual),
+              child: Text(
+                _showManual
+                    ? 'Use automatic discovery'
+                    : 'Enter IP address manually',
+                style: TextStyle(color: p.signalText),
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 48,
+              child: OutlinedButton(
+                onPressed: _forgetPc,
+                child: const Text('Pair a different PC with QR'),
+              ),
+            ),
+          ],
+        );
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildTopBar(p),
+              const SizedBox(height: 16),
+              if (isLandscape)
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: p.warn,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Firewall tip for Public Wi-Fi',
-                      style: TextStyle(
-                        fontFamily: p.bodyFont,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: p.warn,
-                      ),
-                    ),
+                    Expanded(child: pcCard),
+                    const SizedBox(width: 16),
+                    Expanded(child: secondary),
                   ],
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  'Windows blocks local connections on “Public” networks by default. Allow Touch Deck UDP port 47830 on your home Wi-Fi if connecting times out.',
-                  style: TextStyle(
-                    fontFamily: p.bodyFont,
-                    fontSize: 12.5,
-                    color: p.textSecondary,
-                    height: 1.4,
-                  ),
-                ),
+                )
+              else ...[
+                pcCard,
+                const SizedBox(height: 14),
+                secondary,
               ],
-            ),
+            ],
           ),
-          const SizedBox(height: 12),
-          TextButton(
-            onPressed: () => setState(() => _showManual = !_showManual),
-            child: Text(
-              _showManual
-                  ? 'Use automatic discovery'
-                  : 'Enter IP address manually',
-              style: TextStyle(color: p.signalText),
-            ),
-          ),
-          const SizedBox(height: 6),
-          SizedBox(
-            height: 48,
-            child: OutlinedButton(
-              onPressed: _forgetPc,
-              child: const Text('Pair a different PC with QR'),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

@@ -10,7 +10,7 @@ import 'keys.dart';
 import 'pad_motif.dart';
 import 'sheets.dart';
 
-/// Daily-use Touch Deck trackpad screen (Milestone 4, matching DESIGN.md).
+/// Daily-use Touch Deck trackpad screen (Milestone 4, responsive Portrait + Landscape).
 class TrackpadScreen extends StatefulWidget {
   const TrackpadScreen({
     super.key,
@@ -23,6 +23,7 @@ class TrackpadScreen extends StatefulWidget {
     required this.onSettingsChanged,
     required this.onDisconnect,
     required this.onResetProbes,
+    required this.onToggleOrientation,
   });
 
   final String pcName;
@@ -34,13 +35,13 @@ class TrackpadScreen extends StatefulWidget {
   final ValueChanged<TouchDeckSettings> onSettingsChanged;
   final VoidCallback onDisconnect;
   final VoidCallback onResetProbes;
+  final ValueChanged<bool> onToggleOrientation;
 
   @override
   State<TrackpadScreen> createState() => _TrackpadScreenState();
 }
 
 class _TrackpadScreenState extends State<TrackpadScreen> {
-  // Pointer gesture tracking.
   final Map<int, Offset> _pointers = {};
   final Map<int, Offset> _startPos = {};
   DateTime? _gestureStartTime;
@@ -55,7 +56,6 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
   int? _lastFlutterMoveUs;
   final List<int> _flutterIntervalsUs = [];
 
-  // Two-finger scroll & pinch tracking.
   int _scrollEpoch = 1;
   int _scrollSeq = 0;
   double _scrollAccumX = 0;
@@ -64,12 +64,12 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
   double _pinchAccum = 0;
   int _maxPointersInGesture = 0;
   bool _twoFingerMoved = false;
+  Offset? _lastTwoCenter;
 
-  // Dedicated scroll rail tracking.
   double _railAccumY = 0;
   int _railSeq = 0;
 
-  // Sticky modifier keys held on PC.
+  // Held modifier keys currently pressed on the PC.
   final Set<int> _heldMods = {};
   bool _showDiagnostics = false;
   bool _leftBtnDown = false;
@@ -94,10 +94,18 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
       rust.sendMouseButton(right: true, down: false);
       _rightBtnDown = false;
     }
+    _releaseAllModifiers(updateState: false);
+  }
+
+  void _releaseAllModifiers({bool updateState = true}) {
     for (final mod in List<int>.from(_heldMods)) {
       rust.sendKeyEvent(keyCode: mod, down: false);
     }
-    _heldMods.clear();
+    if (updateState && mounted) {
+      setState(_heldMods.clear);
+    } else {
+      _heldMods.clear();
+    }
   }
 
   void _haptic({bool heavy = false}) {
@@ -111,8 +119,7 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
 
   double _accelFactor(double dist) {
     if (!widget.settings.acceleration) return 1.0;
-    // Gentle linear-cap boost for quick cross-monitor sweeps while staying precise on slow moves.
-    return (1.0 + (dist / 16.0).clamp(0.0, 1.35));
+    return 1.0 + (dist / 16.0).clamp(0.0, 1.35);
   }
 
   double _pointerDistance() {
@@ -141,7 +148,6 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
       _lastSentDy = 0;
       _lastFlutterMoveUs = e.timeStamp.inMicroseconds;
 
-      // Double-tap-and-hold initiates left-button drag.
       if (_lastTapTime != null &&
           DateTime.now().difference(_lastTapTime!).inMilliseconds < 280) {
         _isDragging = true;
@@ -150,7 +156,6 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
         rust.sendMouseButton(right: false, down: true);
       }
     } else if (_pointers.length == 2) {
-      // Cancel pending drag if user places a second finger down for scroll/pinch.
       if (_isDragging) {
         rust.sendMouseButton(right: false, down: false);
         _isDragging = false;
@@ -163,8 +168,6 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
       _lastTwoCenter = _twoFingerCenter();
     }
   }
-
-  Offset? _lastTwoCenter;
 
   void _onPadMove(PointerMoveEvent e) {
     if (!_pointers.containsKey(e.pointer)) return;
@@ -183,8 +186,8 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
       }
       _lastFlutterMoveUs = nowUs;
 
-      final speed = e.delta.distance;
-      final scale = widget.settings.sensitivity * _accelFactor(speed);
+      final scale =
+          widget.settings.sensitivity * _accelFactor(e.delta.distance);
       _accumX += e.delta.dx * scale;
       _accumY += e.delta.dy * scale;
       final totalDx = _accumX.round();
@@ -207,7 +210,6 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
       if (_prevPinchDist != null) {
         final dDist = dist - _prevPinchDist!;
         _pinchAccum += dDist;
-        // Require intentional pinch (> 24px delta) so casual scrolling doesn't zoom.
         if (_pinchAccum.abs() >= 24) {
           _twoFingerMoved = true;
           final steps = (_pinchAccum / 24).truncate();
@@ -246,7 +248,6 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
       return;
     }
 
-    // Gesture finished (all fingers lifted).
     if (_maxPointersInGesture == 1) {
       final totalDx = _accumX.round();
       final totalDy = _accumY.round();
@@ -288,7 +289,6 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
           !_twoFingerMoved &&
           _gestureStartTime != null &&
           DateTime.now().difference(_gestureStartTime!).inMilliseconds < 280) {
-        // Two-finger tap -> right click.
         _haptic(heavy: true);
         rust.sendMouseButton(right: true, down: true);
         rust.sendMouseButton(right: true, down: false);
@@ -334,8 +334,31 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
     }
   }
 
-  void _toggleModifier(int code) {
+  /// Smart modifier press:
+  /// - `Win` single-tap immediately taps Start Menu (`down` + `up`) so it responds on the 1st tap!
+  ///   Long-pressing `Win` holds it down (`Win+E`, `Win+D`, etc.).
+  /// - `Ctrl`, `Shift`, `Alt` toggle Held ON/OFF on tap (for `Ctrl+Click`, `Shift+Select`, etc.)
+  ///   with a clear `HELD` badge and one-tap Release chip.
+  void _onModifierTap(int code) {
+    if (_heldMods.contains(code)) {
+      _haptic();
+      setState(() => _heldMods.remove(code));
+      rust.sendKeyEvent(keyCode: code, down: false);
+      return;
+    }
+    if (code == TdKey.win) {
+      _haptic(heavy: true);
+      rust.sendKeyEvent(keyCode: TdKey.win, down: true);
+      rust.sendKeyEvent(keyCode: TdKey.win, down: false);
+      return;
+    }
     _haptic();
+    setState(() => _heldMods.add(code));
+    rust.sendKeyEvent(keyCode: code, down: true);
+  }
+
+  void _onModifierLongPress(int code) {
+    _haptic(heavy: true);
     final willHold = !_heldMods.contains(code);
     setState(() {
       if (willHold) {
@@ -365,6 +388,14 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
     rust.sendMediaKey(actionCode: action);
   }
 
+  String _modLabel(int code) => switch (code) {
+    TdKey.ctrl => 'Ctrl',
+    TdKey.shift => 'Shift',
+    TdKey.alt => 'Alt',
+    TdKey.win => 'Win',
+    _ => '',
+  };
+
   String _fmtMs(int us) =>
       us == 0 ? '—' : '${(us / 1000.0).toStringAsFixed(1)} ms';
 
@@ -377,13 +408,149 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
     return '${_fmtMs(minUs)} / ${_fmtMs(medUs)} / ${_fmtMs(p95Us)}';
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.palette;
+  Widget _buildHeader(TouchDeckPalette p, bool isLandscape) {
     final m = widget.metrics;
-    final leftHanded = widget.settings.leftHanded;
+    return SizedBox(
+      height: 48,
+      child: Row(
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () {
+                  _releaseAllLocal();
+                  widget.onDisconnect();
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.chevron_left_rounded,
+                        color: p.textPrimary,
+                        size: 22,
+                      ),
+                      const SizedBox(width: 2),
+                      Flexible(
+                        child: Text(
+                          widget.pcName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: p.bodyFont,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => setState(() => _showDiagnostics = !_showDiagnostics),
+            child: Container(
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: p.well,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: p.hairline),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: p.ok,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    m == null ? '—' : _fmtMs(m.rttMedianUs.toInt()),
+                    style: TextStyle(
+                      fontFamily: p.monoFont,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: isLandscape
+                ? 'Switch to portrait'
+                : 'Rotate to wide landscape',
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Material(
+                color: p.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(p.buttonRadius),
+                  side: BorderSide(color: p.borderControl),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(p.buttonRadius),
+                  onTap: () {
+                    _haptic();
+                    widget.onToggleOrientation(!isLandscape);
+                  },
+                  child: Icon(
+                    isLandscape
+                        ? Icons.stay_current_portrait_rounded
+                        : Icons.screen_rotation_rounded,
+                    size: 19,
+                    color: p.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 48,
+            height: 48,
+            child: Material(
+              color: p.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(p.buttonRadius),
+                side: BorderSide(color: p.borderControl),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(p.buttonRadius),
+                onTap: () => showSettingsSheet(
+                  context: context,
+                  initial: widget.settings,
+                  onChanged: widget.onSettingsChanged,
+                ),
+                child: Icon(Icons.tune_rounded, size: 20, color: p.textPrimary),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
-    final padWidget = Expanded(
+  Widget _buildPadSurface(TouchDeckPalette p, bool isLandscape) {
+    return Expanded(
       child: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: _onPadDown,
@@ -400,36 +567,41 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
             ),
           ),
           clipBehavior: Clip.antiAlias,
-          child: CustomPaint(
-            painter: PadMotifPainter(palette: p),
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _isDragging ? 'Dragging…' : 'Trackpad',
-                      style: TextStyle(
-                        fontFamily: p.displayFont,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: _isDragging
-                            ? p.signalText
-                            : p.textPrimary.withValues(alpha: 0.78),
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: PadMotifPainter(palette: p),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _isDragging ? 'Dragging…' : 'Trackpad',
+                        style: TextStyle(
+                          fontFamily: p.displayFont,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: _isDragging
+                              ? p.signalText
+                              : p.textPrimary.withValues(alpha: 0.78),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Move · Tap · Double-tap hold to drag\nTwo fingers scroll or right-click · Pinch zooms',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontFamily: p.bodyFont,
-                        fontSize: 12,
-                        color: p.textSecondary.withValues(alpha: 0.85),
+                      const SizedBox(height: 4),
+                      Text(
+                        isLandscape
+                            ? 'Move · Tap · Double-tap hold drag · 2-finger scroll/right-click · Pinch zoom'
+                            : 'Move · Tap · Double-tap hold to drag\n2-finger scroll / right-click · Pinch zooms\nTip: tap rotate above for wide landscape',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: p.bodyFont,
+                          fontSize: 12,
+                          color: p.textSecondary.withValues(alpha: 0.85),
+                          height: 1.4,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -437,8 +609,10 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
         ),
       ),
     );
+  }
 
-    final railWidget = SizedBox(
+  Widget _buildRail(TouchDeckPalette p) {
+    return SizedBox(
       width: 48,
       child: Listener(
         behavior: HitTestBehavior.opaque,
@@ -452,7 +626,7 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
             borderRadius: BorderRadius.circular(p.panelRadius),
             border: Border.all(color: p.hairline),
           ),
-          padding: const EdgeInsets.symmetric(vertical: 16),
+          padding: const EdgeInsets.symmetric(vertical: 14),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -465,7 +639,7 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: List.generate(
-                    8,
+                    6,
                     (_) => Container(
                       width: 14,
                       height: 1.5,
@@ -484,248 +658,186 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
         ),
       ),
     );
+  }
 
-    final leftClick = Expanded(
+  Widget _buildClickBtn(TouchDeckPalette p, {required bool isRight}) {
+    final active = isRight ? _rightBtnDown : _leftBtnDown;
+    return Expanded(
       child: _HoldMouseBtn(
-        label: 'Left click',
-        active: _leftBtnDown,
+        label: isRight ? 'Right' : 'Left',
+        active: active,
         palette: p,
         onDown: () {
           _haptic();
-          setState(() => _leftBtnDown = true);
-          rust.sendMouseButton(right: false, down: true);
+          setState(() {
+            if (isRight) {
+              _rightBtnDown = true;
+            } else {
+              _leftBtnDown = true;
+            }
+          });
+          rust.sendMouseButton(right: isRight, down: true);
         },
         onUp: () {
-          if (_leftBtnDown) {
-            setState(() => _leftBtnDown = false);
-            rust.sendMouseButton(right: false, down: false);
+          if (active || (isRight ? _rightBtnDown : _leftBtnDown)) {
+            setState(() {
+              if (isRight) {
+                _rightBtnDown = false;
+              } else {
+                _leftBtnDown = false;
+              }
+            });
+            rust.sendMouseButton(right: isRight, down: false);
           }
         },
       ),
     );
+  }
 
-    final rightClick = Expanded(
-      child: _HoldMouseBtn(
-        label: 'Right click',
-        active: _rightBtnDown,
-        palette: p,
-        onDown: () {
-          _haptic();
-          setState(() => _rightBtnDown = true);
-          rust.sendMouseButton(right: true, down: true);
-        },
-        onUp: () {
-          if (_rightBtnDown) {
-            setState(() => _rightBtnDown = false);
-            rust.sendMouseButton(right: true, down: false);
-          }
-        },
-      ),
-    );
-
+  Widget _buildHeldBanner(TouchDeckPalette p) {
+    if (_heldMods.isEmpty) return const SizedBox.shrink();
+    final names = _heldMods
+        .map(_modLabel)
+        .where((s) => s.isNotEmpty)
+        .join(' + ');
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Top header
-          SizedBox(
-            height: 48,
-            child: Row(
-              children: [
-                InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: () {
-                    _releaseAllLocal();
-                    widget.onDisconnect();
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.chevron_left_rounded,
-                          color: p.textPrimary,
-                          size: 22,
-                        ),
-                        const SizedBox(width: 2),
-                        Text(
-                          widget.pcName,
-                          style: TextStyle(
-                            fontFamily: p.bodyFont,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(p.controlRadius),
+          border: Border.all(color: p.signal),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Holding $names — click/type, or tap to release',
+                style: TextStyle(
+                  fontFamily: p.bodyFont,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: p.signalText,
                 ),
-                const Spacer(),
-                InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: () =>
-                      setState(() => _showDiagnostics = !_showDiagnostics),
-                  child: Container(
-                    height: 36,
-                    padding: const EdgeInsets.symmetric(horizontal: 11),
-                    decoration: BoxDecoration(
-                      color: p.well,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: p.hairline),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: p.ok,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        Text(
-                          m == null ? '—' : _fmtMs(m.rttMedianUs.toInt()),
-                          style: TextStyle(
-                            fontFamily: p.monoFont,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 48,
-                  height: 48,
-                  child: Material(
-                    color: p.surface,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(p.buttonRadius),
-                      side: BorderSide(color: p.borderControl),
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(p.buttonRadius),
-                      onTap: () => showSettingsSheet(
-                        context: context,
-                        initial: widget.settings,
-                        onChanged: widget.onSettingsChanged,
-                      ),
-                      child: Icon(
-                        Icons.tune_rounded,
-                        size: 20,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          if (_showDiagnostics && m != null) ...[
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: p.surface,
-                borderRadius: BorderRadius.circular(p.controlRadius),
-                border: Border.all(color: p.hairline),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'RTT min / med / p95 / max: ${_fmtMs(m.rttMinUs.toInt())} / ${_fmtMs(m.rttMedianUs.toInt())} / ${_fmtMs(m.rttP95Us.toInt())} / ${_fmtMs(m.rttMaxUs.toInt())} (n=${m.pingCount})',
-                    style: TextStyle(
-                      fontFamily: p.monoFont,
-                      fontSize: 11.5,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                  Text(
-                    'Flutter touch gap: ${_flutterIntervalSummary()} • mTLS ${widget.pcFpShort}',
-                    style: TextStyle(
-                      fontFamily: p.monoFont,
-                      fontSize: 11,
-                      color: p.textSecondary,
-                    ),
-                  ),
-                ],
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              onPressed: () {
+                _haptic();
+                _releaseAllModifiers();
+              },
+              child: Text(
+                'Release',
+                style: TextStyle(
+                  color: p.textPrimary,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
 
+  Widget _modKey(TouchDeckPalette p, int code, String label, String sub) {
+    return _ModKey(
+      label: label,
+      sub: _heldMods.contains(code) ? 'HELD' : sub,
+      active: _heldMods.contains(code),
+      palette: p,
+      onTap: () => _onModifierTap(code),
+      onLongPress: () => _onModifierLongPress(code),
+    );
+  }
+
+  void _openKeys(TouchDeckPalette p) {
+    showKeyboardSheet(
+      context: context,
+      palette: p,
+      haptics: widget.settings.haptics,
+      onTypeUnicode: (text) => rust.sendUnicodeText(text: text),
+      onTapKey: _tapKey,
+      onShortcut: _sendShortcut,
+    );
+  }
+
+  void _openMedia(TouchDeckPalette p) {
+    showMediaSheet(
+      context: context,
+      palette: p,
+      haptics: widget.settings.haptics,
+      onMedia: _sendMedia,
+    );
+  }
+
+  Widget _buildPortrait(TouchDeckPalette p) {
+    final m = widget.metrics;
+    final leftHanded = widget.settings.leftHanded;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildHeader(p, false),
+          if (_showDiagnostics && m != null) ...[
+            const SizedBox(height: 8),
+            _buildDiagnosticsCard(p, m),
+          ],
           const SizedBox(height: 10),
-
-          // Main trackpad + dedicated scroll rail (flipped in left-handed mode)
           Expanded(
             child: Row(
               children: leftHanded
-                  ? [railWidget, const SizedBox(width: 10), padWidget]
-                  : [padWidget, const SizedBox(width: 10), railWidget],
+                  ? [
+                      _buildRail(p),
+                      const SizedBox(width: 10),
+                      _buildPadSurface(p, false),
+                    ]
+                  : [
+                      _buildPadSurface(p, false),
+                      const SizedBox(width: 10),
+                      _buildRail(p),
+                    ],
             ),
           ),
-
           const SizedBox(height: 10),
-
-          // Click zones
+          _buildHeldBanner(p),
           SizedBox(
-            height: 58,
+            height: 56,
             child: Row(
               children: leftHanded
-                  ? [rightClick, const SizedBox(width: 10), leftClick]
-                  : [leftClick, const SizedBox(width: 10), rightClick],
+                  ? [
+                      _buildClickBtn(p, isRight: true),
+                      const SizedBox(width: 10),
+                      _buildClickBtn(p, isRight: false),
+                    ]
+                  : [
+                      _buildClickBtn(p, isRight: false),
+                      const SizedBox(width: 10),
+                      _buildClickBtn(p, isRight: true),
+                    ],
             ),
           ),
-
           const SizedBox(height: 10),
-
-          // Sticky modifier row
           Row(
             children: [
-              _ModKey(
-                label: 'Ctrl',
-                active: _heldMods.contains(TdKey.ctrl),
-                palette: p,
-                onTap: () => _toggleModifier(TdKey.ctrl),
-              ),
+              _modKey(p, TdKey.ctrl, 'Ctrl', 'hold'),
               const SizedBox(width: 8),
-              _ModKey(
-                label: 'Shift',
-                active: _heldMods.contains(TdKey.shift),
-                palette: p,
-                onTap: () => _toggleModifier(TdKey.shift),
-              ),
+              _modKey(p, TdKey.shift, 'Shift', 'hold'),
               const SizedBox(width: 8),
-              _ModKey(
-                label: 'Alt',
-                active: _heldMods.contains(TdKey.alt),
-                palette: p,
-                onTap: () => _toggleModifier(TdKey.alt),
-              ),
+              _modKey(p, TdKey.alt, 'Alt', 'hold'),
               const SizedBox(width: 8),
-              _ModKey(
-                label: 'Win',
-                active: _heldMods.contains(TdKey.win),
-                palette: p,
-                onTap: () => _toggleModifier(TdKey.win),
-              ),
+              _modKey(p, TdKey.win, 'Win', 'tap'),
             ],
           ),
-
           const SizedBox(height: 10),
-
-          // Bottom quick bar
           Container(
             padding: const EdgeInsets.only(top: 8),
             decoration: BoxDecoration(
@@ -734,61 +846,52 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
             child: Row(
               children: [
                 Expanded(
-                  flex: 13,
+                  flex: 14,
                   child: _QuickBtn(
                     label: 'Keys',
                     icon: Icons.keyboard_outlined,
                     palette: p,
-                    onTap: () => showKeyboardSheet(
-                      context: context,
-                      palette: p,
-                      haptics: widget.settings.haptics,
-                      onTypeUnicode: (text) => rust.sendUnicodeText(text: text),
-                      onTapKey: _tapKey,
-                      onShortcut: _sendShortcut,
-                    ),
+                    onTap: () => _openKeys(p),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
-                  flex: 10,
+                  flex: 9,
                   child: _QuickBtn(
-                    label: 'Vol −',
+                    icon: Icons.volume_down_rounded,
+                    tooltip: 'Volume down',
                     palette: p,
                     onTap: () => _sendMedia(TdMedia.volumeDown),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
-                  flex: 10,
+                  flex: 9,
                   child: _QuickBtn(
-                    label: 'Mute',
+                    icon: Icons.volume_off_rounded,
+                    tooltip: 'Mute',
                     palette: p,
                     onTap: () => _sendMedia(TdMedia.mute),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
-                  flex: 10,
+                  flex: 9,
                   child: _QuickBtn(
-                    label: 'Vol +',
+                    icon: Icons.volume_up_rounded,
+                    tooltip: 'Volume up',
                     palette: p,
                     onTap: () => _sendMedia(TdMedia.volumeUp),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
-                  flex: 11,
+                  flex: 13,
                   child: _QuickBtn(
                     label: 'Media',
                     palette: p,
                     accentText: true,
-                    onTap: () => showMediaSheet(
-                      context: context,
-                      palette: p,
-                      haptics: widget.settings.haptics,
-                      onMedia: _sendMedia,
-                    ),
+                    onTap: () => _openMedia(p),
                   ),
                 ),
               ],
@@ -796,6 +899,192 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  /// Ergonomic wide console for Landscape mode (zero vertical squishing).
+  Widget _buildLandscape(TouchDeckPalette p) {
+    final m = widget.metrics;
+    final leftHanded = widget.settings.leftHanded;
+
+    final padZone = Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildHeader(p, true),
+          if (_showDiagnostics && m != null) ...[
+            const SizedBox(height: 6),
+            _buildDiagnosticsCard(p, m),
+          ],
+          const SizedBox(height: 8),
+          _buildHeldBanner(p),
+          Expanded(
+            child: Row(
+              children: leftHanded
+                  ? [
+                      _buildRail(p),
+                      const SizedBox(width: 10),
+                      _buildPadSurface(p, true),
+                    ]
+                  : [
+                      _buildPadSurface(p, true),
+                      const SizedBox(width: 10),
+                      _buildRail(p),
+                    ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final controlRail = SizedBox(
+      width: 214,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Click buttons side by side
+          SizedBox(
+            height: 54,
+            child: Row(
+              children: leftHanded
+                  ? [
+                      _buildClickBtn(p, isRight: true),
+                      const SizedBox(width: 8),
+                      _buildClickBtn(p, isRight: false),
+                    ]
+                  : [
+                      _buildClickBtn(p, isRight: false),
+                      const SizedBox(width: 8),
+                      _buildClickBtn(p, isRight: true),
+                    ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          // 2x2 modifiers
+          Row(
+            children: [
+              _modKey(p, TdKey.ctrl, 'Ctrl', 'hold'),
+              const SizedBox(width: 8),
+              _modKey(p, TdKey.shift, 'Shift', 'hold'),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              _modKey(p, TdKey.alt, 'Alt', 'hold'),
+              const SizedBox(width: 8),
+              _modKey(p, TdKey.win, 'Win', 'tap'),
+            ],
+          ),
+          const Spacer(),
+          // Quick volume row
+          Row(
+            children: [
+              Expanded(
+                child: _QuickBtn(
+                  icon: Icons.volume_down_rounded,
+                  tooltip: 'Volume down',
+                  palette: p,
+                  onTap: () => _sendMedia(TdMedia.volumeDown),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _QuickBtn(
+                  icon: Icons.volume_off_rounded,
+                  tooltip: 'Mute',
+                  palette: p,
+                  onTap: () => _sendMedia(TdMedia.mute),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _QuickBtn(
+                  icon: Icons.volume_up_rounded,
+                  tooltip: 'Volume up',
+                  palette: p,
+                  onTap: () => _sendMedia(TdMedia.volumeUp),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _QuickBtn(
+                  label: 'Keys',
+                  icon: Icons.keyboard_outlined,
+                  palette: p,
+                  onTap: () => _openKeys(p),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _QuickBtn(
+                  label: 'Media',
+                  palette: p,
+                  accentText: true,
+                  onTap: () => _openMedia(p),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: leftHanded
+            ? [controlRail, const SizedBox(width: 12), padZone]
+            : [padZone, const SizedBox(width: 12), controlRail],
+      ),
+    );
+  }
+
+  Widget _buildDiagnosticsCard(TouchDeckPalette p, rust.MetricsSnapshot m) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(p.controlRadius),
+        border: Border.all(color: p.hairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'RTT min / med / p95 / max: ${_fmtMs(m.rttMinUs.toInt())} / ${_fmtMs(m.rttMedianUs.toInt())} / ${_fmtMs(m.rttP95Us.toInt())} / ${_fmtMs(m.rttMaxUs.toInt())} (n=${m.pingCount})',
+            style: TextStyle(
+              fontFamily: p.monoFont,
+              fontSize: 11.5,
+              color: p.textPrimary,
+            ),
+          ),
+          Text(
+            'Flutter touch gap: ${_flutterIntervalSummary()} • mTLS ${widget.pcFpShort}',
+            style: TextStyle(
+              fontFamily: p.monoFont,
+              fontSize: 11,
+              color: p.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isLandscape = constraints.maxWidth > constraints.maxHeight;
+        return isLandscape ? _buildLandscape(p) : _buildPortrait(p);
+      },
     );
   }
 }
@@ -847,15 +1136,19 @@ class _HoldMouseBtn extends StatelessWidget {
 class _ModKey extends StatelessWidget {
   const _ModKey({
     required this.label,
+    required this.sub,
     required this.active,
     required this.palette,
     required this.onTap,
+    required this.onLongPress,
   });
 
   final String label;
+  final String sub;
   final bool active;
   final TouchDeckPalette palette;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -864,7 +1157,7 @@ class _ModKey extends StatelessWidget {
         : palette.controlRadius;
     return Expanded(
       child: SizedBox(
-        height: 48,
+        height: 52,
         child: Material(
           color: active ? palette.signal : palette.key,
           shape: RoundedRectangleBorder(
@@ -874,16 +1167,35 @@ class _ModKey extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(radius),
             onTap: onTap,
-            child: Center(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontFamily: palette.bodyFont,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: active ? palette.onSignal : palette.textPrimary,
+            onLongPress: onLongPress,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: palette.bodyFont,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    height: 1.05,
+                    color: active ? palette.onSignal : palette.textPrimary,
+                  ),
                 ),
-              ),
+                Text(
+                  sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: palette.monoFont,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    height: 1.1,
+                    color: active ? palette.onSignal : palette.textSecondary,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -894,49 +1206,70 @@ class _ModKey extends StatelessWidget {
 
 class _QuickBtn extends StatelessWidget {
   const _QuickBtn({
-    required this.label,
+    this.label,
     required this.palette,
     required this.onTap,
     this.icon,
+    this.tooltip,
     this.accentText = false,
   });
 
-  final String label;
+  final String? label;
   final TouchDeckPalette palette;
   final VoidCallback onTap;
   final IconData? icon;
+  final String? tooltip;
   final bool accentText;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 50,
+    final hasLabel = label != null && label!.isNotEmpty;
+    final btn = SizedBox(
+      height: 48,
       child: Material(
         color: palette.surface,
         borderRadius: BorderRadius.circular(palette.buttonRadius),
         child: InkWell(
           borderRadius: BorderRadius.circular(palette.buttonRadius),
           onTap: onTap,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 16, color: palette.textPrimary),
-                const SizedBox(width: 5),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (icon != null) ...[
+                  Icon(
+                    icon,
+                    size: hasLabel ? 16 : 20,
+                    color: palette.textPrimary,
+                  ),
+                  if (hasLabel) const SizedBox(width: 4),
+                ],
+                if (hasLabel)
+                  Flexible(
+                    child: Text(
+                      label!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: palette.bodyFont,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: accentText
+                            ? palette.signalText
+                            : palette.textPrimary,
+                      ),
+                    ),
+                  ),
               ],
-              Text(
-                label,
-                style: TextStyle(
-                  fontFamily: palette.bodyFont,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: accentText ? palette.signalText : palette.textPrimary,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
     );
+    if (tooltip != null) {
+      return Tooltip(message: tooltip!, child: btn);
+    }
+    return btn;
   }
 }

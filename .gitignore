@@ -1,0 +1,69 @@
+# Local private spec & agent rules (kept out of GitHub per owner request)
+AGENTS.md
+SPEC.md
+
+# Secrets, certificates, keys, and local env files
+.env
+.env.*
+*.pem
+*.key
+*.crt
+*.cer
+*.pfx
+*.p12
+*.jks
+*.keystore
+key.properties
+secrets/
+
+# Rust / Cargo
+/target/
+**/target/
+*.rs.bk
+
+# Node / Web / Tauri
+node_modules/
+desktop/dist/
+desktop/src-tauri/gen/
+.npm/
+*.tsbuildinfo
+
+# Flutter / Dart / Android
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/.packages
+mobile/build/
+mobile/.metadata
+mobile/android/.gradle/
+mobile/android/app/debug/
+mobile/android/app/profile/
+mobile/android/app/release/
+mobile/android/local.properties
+mobile/android/captures/
+mobile/android/.cxx/
+mobile/ios/Flutter/Generated.xcconfig
+mobile/windows/flutter/generated_plugin_registrant.*
+mobile/windows/flutter/generated_plugins.cmake
+mobile/windows/flutter/ephemeral/
+
+# Python / Blender add-on
+__pycache__/
+*.py[cod]
+.venv/
+
+# Local third-party design skills (large ~118 MB; kept local per owner machine)
+.agent/
+.agents/
+.impeccable/
+skills-lock.json
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.vscode/
+.idea/
+*.log

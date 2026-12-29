@@ -1,0 +1,11 @@
+# 000 — Milestone 0 Spec Clarifications
+
+Recorded during Milestone 0 planning before implementation began.
+
+1. **Pairing token & verification code:** The PC must verify and burn the one-time QR token inside the encrypted TLS 1.3 session *before* showing the "Allow `<phone name>`?" prompt, preventing spam popups. Both screens display a short matching verification code derived from the certificates. The PC stores its private key using Windows DPAPI / Credential Manager. Last-known IP and manual IP:port entry act as fallbacks when mDNS (`_touchdeck._udp`) is blocked.
+2. **Datagram ordering & heartbeat isolation:** Running-total pointer/scroll gestures carry a generation/epoch counter so delayed datagrams arriving after a reliable finger-lift total cannot move the cursor backward. Heartbeats and latency pings use a dedicated lightweight stream so large deck syncs cannot stall them. One-way delay estimates report uncertainty (`±RTT/2`) because Wi-Fi uplink and downlink can be asymmetric.
+3. **Keyboard input split:** Text typing uses Unicode input (`KEYEVENTF_UNICODE`), while shortcuts, modifiers, held keys, and games use virtual-key + hardware scan codes. The global "pause all input" hotkey (`RegisterHotKey`) immediately releases every held input.
+4. **Virtual gamepad driver:** ViGEmBus is EOL (final signed build v1.22.0). Milestone 7 will compare v1.22.0 against VHF-based alternatives (such as WinUHid) behind a backend trait before asking the owner to install any driver.
+5. **Blender add-on separation:** Targets Blender 5.2 LTS and communicates exclusively over `127.0.0.1` localhost with a random per-session token (written user-only / configured once), coalescing updates onto `bpy.app.timers` on the main thread. Zero shared linked code keeps the GPL-3.0-or-later add-on cleanly separated from the main project license.
+6. **Mobile build details:** Minimum Android version is Android 10 (`minSdk = 29`). Shared Rust networking will connect to Flutter via a small FFI wrapper crate (`crates/mobile-ffi` or `mobile/rust`) introduced in Milestone 1 with `flutter_rust_bridge` v2.
+7. **Design skills:** Impeccable telemetry stays disabled, third-party scripts/hooks are inspected before running, and Taste Skill (`design-taste-frontend`) is reserved for the post-v1.0 website rather than app code.

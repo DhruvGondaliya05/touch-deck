@@ -42,6 +42,7 @@ mobile/android/app/release/
 mobile/android/local.properties
 mobile/android/captures/
 mobile/android/.cxx/
+mobile/android/app/src/main/jniLibs/
 mobile/ios/Flutter/Generated.xcconfig
 mobile/windows/flutter/generated_plugin_registrant.*
 mobile/windows/flutter/generated_plugins.cmake

@@ -2,10 +2,16 @@
 name = "touch-deck-net"
 version = "0.1.0"
 edition = "2024"
-description = "Shared QUIC networking, pairing, and trust store for Touch Deck"
+description = "Shared QUIC networking, ephemeral experiment auth, and latency measurement for Touch Deck"
 
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
 touch-deck-protocol = { path = "../protocol" }
+touch-deck-input = { path = "../input" }
+quinn = { workspace = true }
+rustls = { workspace = true }
+ring = { workspace = true }
+rcgen = { workspace = true }
+tokio = { workspace = true }

@@ -2,7 +2,10 @@
 name = "touch-deck-input"
 version = "0.1.0"
 edition = "2024"
-description = "Platform-agnostic input backend trait, fake backend for tests, and future Windows backend"
+description = "Platform-agnostic input backend trait, fake backend for tests, and Windows SendInput backend"
 
 [lib]
 path = "src/lib.rs"
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true }

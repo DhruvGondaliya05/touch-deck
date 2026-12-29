@@ -1,19 +1,13 @@
-//! Shared QUIC networking, pairing, and trust store for Touch Deck.
-//!
-//! Milestone 0 keeps this crate intentionally minimal; QUIC transport lands in
-//! Milestone 1 and pairing/security in Milestone 2.
+//! Shared QUIC networking, Milestone 1 experiment server/client, and auth.
 
-/// Returns the protocol version this networking crate speaks.
-pub fn supported_protocol_version() -> u16 {
-    touch_deck_protocol::PROTOCOL_VERSION
-}
+pub mod auth;
+pub mod client;
+pub mod net_info;
+pub mod server;
+pub mod tls;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reexports_protocol_version() {
-        assert_eq!(supported_protocol_version(), 1);
-    }
-}
+pub use auth::{format_secret_code, generate_secret_code, normalize_secret_code};
+pub use client::{ClientMetrics, ExperimentClient};
+pub use net_info::{candidate_bind_ips, preferred_local_ipv4};
+pub use server::{ExperimentServer, ServerMetrics};
+pub use tls::format_fp_prefix;

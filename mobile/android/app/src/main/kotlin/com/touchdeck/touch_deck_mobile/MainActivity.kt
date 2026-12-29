@@ -1,20 +1,39 @@
 package com.touchdeck.touch_deck_mobile
 
 import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import android.view.MotionEvent
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
     private val channelName = "touch_deck/platform"
-    private var wifiLock: WifiManager.WifiLock? = null
+    private val keyAlias = "touch_deck_master_aes_key"
+    private val mdnsType = "_touchdeck._udp."
+    private val gcmIvBytes = 12
+    private val gcmTagBits = 128
 
-    // Read-only MotionEvent batching probe (measures whether Android delivers
-    // historical batched touch points while moving a finger).
+    private var channel: MethodChannel? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var nsdManager: NsdManager? = null
+    private var discoveryListener: NsdManager.DiscoveryListener? = null
+
+    // Read-only MotionEvent batching probe (never logs coordinates).
     private var moveEvents: Long = 0
     private var batchedEvents: Long = 0
     private var historicalPoints: Long = 0
@@ -26,52 +45,198 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "acquireWifiLock" -> {
-                        acquireLowLatencyWifiLock()
-                        result.success(null)
-                    }
-                    "releaseWifiLock" -> {
-                        releaseLowLatencyWifiLock()
-                        result.success(null)
-                    }
-                    "setKeepScreenOn" -> {
-                        val enabled = call.argument<Boolean>("enabled") ?: false
-                        runOnUiThread {
-                            if (enabled) {
-                                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                            } else {
-                                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                            }
+        nsdManager = getSystemService(Context.NSD_SERVICE) as? NsdManager
+        val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+        channel = ch
+        ch.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getDeviceName" -> result.success("${Build.MANUFACTURER} ${Build.MODEL}".trim())
+                "saveSecret" -> {
+                    val key = call.argument<String>("key")
+                    val value = call.argument<String>("value")
+                    if (key.isNullOrBlank() || value == null) {
+                        result.error("ARG", "Missing key or value", null)
+                    } else {
+                        try {
+                            saveEncryptedSecret(key, value)
+                            result.success(null)
+                        } catch (e: Exception) {
+                            result.error("KEYSTORE", e.message, null)
                         }
-                        result.success(null)
                     }
-                    "resetTouchProbe" -> {
-                        resetTouchProbe()
-                        result.success(null)
-                    }
-                    "getTouchProbeStats" -> {
-                        val avgMs = if (intervalCount > 0) {
-                            sumIntervalMs.toDouble() / intervalCount.toDouble()
-                        } else {
-                            0.0
-                        }
-                        result.success(
-                            mapOf(
-                                "moveEvents" to moveEvents,
-                                "batchedEvents" to batchedEvents,
-                                "historicalPoints" to historicalPoints,
-                                "minIntervalMs" to if (minIntervalMs == Long.MAX_VALUE) 0L else minIntervalMs,
-                                "avgIntervalMs" to avgMs,
-                                "maxIntervalMs" to maxIntervalMs,
-                            )
-                        )
-                    }
-                    else -> result.notImplemented()
                 }
+                "loadSecret" -> {
+                    val key = call.argument<String>("key")
+                    if (key.isNullOrBlank()) {
+                        result.error("ARG", "Missing key", null)
+                    } else {
+                        try {
+                            result.success(loadEncryptedSecret(key))
+                        } catch (e: Exception) {
+                            result.error("KEYSTORE", e.message, null)
+                        }
+                    }
+                }
+                "deleteSecret" -> {
+                    val key = call.argument<String>("key")
+                    if (!key.isNullOrBlank()) {
+                        secretFile(key).delete()
+                    }
+                    result.success(null)
+                }
+                "startMdnsDiscovery" -> {
+                    startMdns()
+                    result.success(null)
+                }
+                "stopMdnsDiscovery" -> {
+                    stopMdns()
+                    result.success(null)
+                }
+                "acquireWifiLock" -> {
+                    acquireLowLatencyWifiLock()
+                    result.success(null)
+                }
+                "releaseWifiLock" -> {
+                    releaseLowLatencyWifiLock()
+                    result.success(null)
+                }
+                "setKeepScreenOn" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    runOnUiThread {
+                        if (enabled) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                    }
+                    result.success(null)
+                }
+                "resetTouchProbe" -> {
+                    resetTouchProbe()
+                    result.success(null)
+                }
+                "getTouchProbeStats" -> {
+                    val avgMs = if (intervalCount > 0) {
+                        sumIntervalMs.toDouble() / intervalCount.toDouble()
+                    } else {
+                        0.0
+                    }
+                    result.success(
+                        mapOf(
+                            "moveEvents" to moveEvents,
+                            "batchedEvents" to batchedEvents,
+                            "historicalPoints" to historicalPoints,
+                            "minIntervalMs" to if (minIntervalMs == Long.MAX_VALUE) 0L else minIntervalMs,
+                            "avgIntervalMs" to avgMs,
+                            "maxIntervalMs" to maxIntervalMs,
+                        )
+                    )
+                }
+                else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun getOrCreateMasterKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = ks.getKey(keyAlias, null) as? SecretKey
+        if (existing != null) return existing
+
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            keyAlias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    private fun secretFile(key: String): File {
+        val safeName = key.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val dir = File(filesDir, "touch_deck_secrets")
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, "$safeName.enc")
+    }
+
+    private fun saveEncryptedSecret(key: String, plaintext: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateMasterKey())
+        val iv = cipher.iv
+        val ciphertext = cipher.doFinal(plaintext.toByteArray(StandardCharsets.UTF_8))
+        val packed = ByteArray(iv.size + ciphertext.size)
+        System.arraycopy(iv, 0, packed, 0, iv.size)
+        System.arraycopy(ciphertext, 0, packed, iv.size, ciphertext.size)
+        val encoded = Base64.encodeToString(packed, Base64.NO_WRAP)
+        secretFile(key).writeText(encoded, StandardCharsets.UTF_8)
+    }
+
+    private fun loadEncryptedSecret(key: String): String? {
+        val file = secretFile(key)
+        if (!file.exists()) return null
+        val packed = Base64.decode(file.readText(StandardCharsets.UTF_8), Base64.NO_WRAP)
+        if (packed.size <= gcmIvBytes) return null
+        val iv = packed.copyOfRange(0, gcmIvBytes)
+        val ciphertext = packed.copyOfRange(gcmIvBytes, packed.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateMasterKey(), GCMParameterSpec(gcmTagBits, iv))
+        return String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8)
+    }
+
+    private fun startMdns() {
+        stopMdns()
+        val mgr = nsdManager ?: return
+        val listener = object : NsdManager.DiscoveryListener {
+            override fun onStartDiscoveryFailed(serviceType: String?, errorCode: Int) {
+                discoveryListener = null
+            }
+            override fun onStopDiscoveryFailed(serviceType: String?, errorCode: Int) {}
+            override fun onDiscoveryStarted(serviceType: String?) {}
+            override fun onDiscoveryStopped(serviceType: String?) {}
+            override fun onServiceLost(serviceInfo: NsdServiceInfo?) {}
+            override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                if (serviceInfo.serviceType?.contains("_touchdeck") != true) return
+                @Suppress("DEPRECATION")
+                mgr.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+                    override fun onResolveFailed(info: NsdServiceInfo?, err: Int) {}
+                    override fun onServiceResolved(info: NsdServiceInfo) {
+                        @Suppress("DEPRECATION")
+                        val hostAddr = info.host?.hostAddress ?: return
+                        val fpRaw = info.attributes["fp"]
+                        val fp = fpRaw?.let { String(it, StandardCharsets.UTF_8) } ?: ""
+                        runOnUiThread {
+                            channel?.invokeMethod(
+                                "onMdnsService",
+                                mapOf(
+                                    "name" to info.serviceName,
+                                    "host" to hostAddr,
+                                    "port" to info.port,
+                                    "fp" to fp,
+                                )
+                            )
+                        }
+                    }
+                })
+            }
+        }
+        try {
+            @Suppress("DEPRECATION")
+            mgr.discoverServices(mdnsType, NsdManager.PROTOCOL_DNS_SD, listener)
+            discoveryListener = listener
+        } catch (_: Exception) {
+            discoveryListener = null
+        }
+    }
+
+    private fun stopMdns() {
+        val listener = discoveryListener ?: return
+        discoveryListener = null
+        try {
+            nsdManager?.stopServiceDiscovery(listener)
+        } catch (_: Exception) {}
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -117,9 +282,7 @@ class MainActivity : FlutterActivity() {
 
     private fun releaseLowLatencyWifiLock() {
         wifiLock?.let {
-            if (it.isHeld) {
-                it.release()
-            }
+            if (it.isHeld) it.release()
         }
     }
 
@@ -136,11 +299,13 @@ class MainActivity : FlutterActivity() {
 
     override fun onPause() {
         releaseLowLatencyWifiLock()
+        stopMdns()
         super.onPause()
     }
 
     override fun onDestroy() {
         releaseLowLatencyWifiLock()
+        stopMdns()
         super.onDestroy()
     }
 }

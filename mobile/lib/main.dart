@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'pairing_store.dart';
+import 'qr_scanner_screen.dart';
 import 'src/rust/api.dart' as rust;
 import 'src/rust/frb_generated.dart';
 
@@ -28,30 +30,37 @@ class TouchDeckApp extends StatelessWidget {
       title: 'Touch Deck',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true),
-      home: ExperimentPage(initError: initError),
+      home: TouchDeckHome(initError: initError),
     );
   }
 }
 
-class ExperimentPage extends StatefulWidget {
-  const ExperimentPage({super.key, this.initError});
+class TouchDeckHome extends StatefulWidget {
+  const TouchDeckHome({super.key, this.initError});
 
   final String? initError;
 
   @override
-  State<ExperimentPage> createState() => _ExperimentPageState();
+  State<TouchDeckHome> createState() => _TouchDeckHomeState();
 }
 
-class _ExperimentPageState extends State<ExperimentPage>
+class _TouchDeckHomeState extends State<TouchDeckHome>
     with WidgetsBindingObserver {
   static const _platform = MethodChannel('touch_deck/platform');
+  final _store = PairingStore();
+  final _manualAddrController = TextEditingController();
 
-  final _addrController = TextEditingController(text: '192.168.29.150:');
-  final _codeController = TextEditingController();
-
+  bool _loading = true;
+  bool _pairingInFlight = false;
   bool _connecting = false;
   bool _connected = false;
-  String _fpPrefix = '';
+  bool _showManual = false;
+
+  String _phoneName = 'Android Phone';
+  String? _identityBlob;
+  PairedPcRecord? _pairedPc;
+  String? _mdnsAddr;
+  String? _sasCode;
   String? _error;
   double _sensitivity = 1.5;
 
@@ -66,31 +75,92 @@ class _ExperimentPageState extends State<ExperimentPage>
   DateTime? _downTime;
   Offset? _downPos;
 
-  // Flutter PointerMove inter-arrival timing probe (microseconds).
+  // Touch-timing & batching probes.
   int? _lastFlutterMoveUs;
   final List<int> _flutterIntervalsUs = [];
-
-  // Native MotionEvent batching stats polled from MainActivity.kt.
   Map<String, num> _nativeProbe = const {};
   rust.MetricsSnapshot? _metrics;
   Timer? _pollTimer;
+  Timer? _sasTimer;
 
   @override
   void initState() {
     super.initState();
     _error = widget.initError;
     WidgetsBinding.instance.addObserver(this);
+    _platform.setMethodCallHandler(_onPlatformCallback);
+    _bootstrap();
+  }
+
+  Future<void> _onPlatformCallback(MethodCall call) async {
+    if (call.method == 'onMdnsService' && _pairedPc != null) {
+      final map = call.arguments as Map<dynamic, dynamic>?;
+      if (map == null) return;
+      final fp = (map['fp'] ?? '').toString().toLowerCase();
+      final host = (map['host'] ?? '').toString();
+      final port = map['port'];
+      if (fp.isNotEmpty &&
+          fp == _pairedPc!.pcFpHex.toLowerCase() &&
+          host.isNotEmpty &&
+          port != null) {
+        final found = '$host:$port';
+        if (mounted && _mdnsAddr != found) {
+          setState(() => _mdnsAddr = found);
+        }
+      }
+    }
+  }
+
+  Future<void> _bootstrap() async {
+    if (widget.initError != null) {
+      setState(() => _loading = false);
+      return;
+    }
+    final name = await _store.getDeviceName();
+    String? blob = await _store.loadIdentityBlob();
+    if (blob == null || blob.isEmpty) {
+      try {
+        blob = rust.generatePhoneIdentity(deviceName: name);
+        await _store.saveIdentityBlob(blob);
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _error = 'Failed to create device identity: $e';
+          _loading = false;
+        });
+        return;
+      }
+    }
+    final pc = await _store.loadPairedPc();
+    if (!mounted) return;
+    setState(() {
+      _phoneName = name;
+      _identityBlob = blob;
+      _pairedPc = pc;
+      if (pc != null) {
+        _manualAddrController.text = pc.lastAddr;
+      }
+      _loading = false;
+    });
+    if (pc != null) {
+      _startMdns();
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
+      _stopMdns();
       if (_connected) {
         _disconnect(reason: 'Disconnected when app left the screen.');
       } else {
         _releaseDeviceLocks();
       }
+    } else if (state == AppLifecycleState.resumed &&
+        _pairedPc != null &&
+        !_connected) {
+      _startMdns();
     }
   }
 
@@ -98,13 +168,30 @@ class _ExperimentPageState extends State<ExperimentPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
+    _sasTimer?.cancel();
+    _stopMdns();
     if (_connected) {
-      rust.disconnectExperiment();
+      rust.disconnectSession();
     }
     _releaseDeviceLocks();
-    _addrController.dispose();
-    _codeController.dispose();
+    _manualAddrController.dispose();
     super.dispose();
+  }
+
+  Future<void> _startMdns() async {
+    try {
+      await _platform.invokeMethod<void>('startMdnsDiscovery');
+    } on MissingPluginException {
+      // Ignored in tests.
+    }
+  }
+
+  Future<void> _stopMdns() async {
+    try {
+      await _platform.invokeMethod<void>('stopMdnsDiscovery');
+    } on MissingPluginException {
+      // Ignored in tests.
+    }
   }
 
   Future<void> _acquireDeviceLocks() async {
@@ -112,7 +199,7 @@ class _ExperimentPageState extends State<ExperimentPage>
       await _platform.invokeMethod<void>('acquireWifiLock');
       await _platform.invokeMethod<void>('setKeepScreenOn', {'enabled': true});
     } on MissingPluginException {
-      // Ignored in desktop widget tests.
+      // Ignored in tests.
     }
   }
 
@@ -121,7 +208,7 @@ class _ExperimentPageState extends State<ExperimentPage>
       await _platform.invokeMethod<void>('releaseWifiLock');
       await _platform.invokeMethod<void>('setKeepScreenOn', {'enabled': false});
     } on MissingPluginException {
-      // Ignored in desktop widget tests.
+      // Ignored in tests.
     }
   }
 
@@ -133,30 +220,139 @@ class _ExperimentPageState extends State<ExperimentPage>
     } on MissingPluginException {
       // Ignored in tests.
     }
-    if (mounted) {
-      setState(() => _nativeProbe = const {});
-    }
+    if (mounted) setState(() => _nativeProbe = const {});
   }
 
-  Future<void> _connect() async {
-    if (widget.initError != null) return;
+  Future<void> _scanQrAndPair() async {
+    final raw = await Navigator.of(
+      context,
+    ).push<String>(MaterialPageRoute(builder: (_) => const QrScannerScreen()));
+    if (raw == null || raw.isEmpty) return;
+    await _pairWithPayload(raw);
+  }
+
+  Future<void> _pasteAndPair() async {
+    final ctrl = TextEditingController();
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Paste pairing text'),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 4,
+          decoration: const InputDecoration(
+            hintText: '{"v":1,...}',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            child: const Text('Pair'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (raw == null || raw.isEmpty) return;
+    await _pairWithPayload(raw);
+  }
+
+  Future<void> _pairWithPayload(String qrJson) async {
+    final blob = _identityBlob;
+    if (blob == null) return;
     setState(() {
-      _connecting = true;
+      _pairingInFlight = true;
+      _sasCode = null;
       _error = null;
     });
+
+    _sasTimer?.cancel();
+    _sasTimer = Timer.periodic(const Duration(milliseconds: 150), (_) {
+      final code = rust.getPairingSasCode();
+      if (code != null && code != _sasCode && mounted) {
+        setState(() => _sasCode = code);
+      }
+    });
+
     try {
-      final info = await rust.connectExperiment(
-        addr: _addrController.text.trim(),
-        secretCode: _codeController.text.trim(),
+      final pc = await rust.pairFromQr(
+        identityBlob: blob,
+        phoneName: _phoneName,
+        qrJson: qrJson,
       );
+      _sasTimer?.cancel();
+      final record = PairedPcRecord(
+        pcName: pc.pcName,
+        pcFpHex: pc.pcFpHex,
+        pcFpShort: pc.pcFpShort,
+        lastAddr: pc.lastAddr,
+      );
+      await _store.savePairedPc(record);
+      await _stopMdns();
       await _acquireDeviceLocks();
       await _resetProbes();
       _startPolling();
       if (!mounted) return;
       setState(() {
+        _pairingInFlight = false;
+        _sasCode = null;
+        _pairedPc = record;
+        _manualAddrController.text = record.lastAddr;
+        _connected = true;
+      });
+    } catch (e) {
+      _sasTimer?.cancel();
+      if (!mounted) return;
+      setState(() {
+        _pairingInFlight = false;
+        _sasCode = null;
+        _error = e.toString();
+      });
+    }
+  }
+
+  Future<void> _connectPaired() async {
+    final blob = _identityBlob;
+    final pc = _pairedPc;
+    if (blob == null || pc == null) return;
+
+    final targetAddr =
+        _showManual && _manualAddrController.text.trim().isNotEmpty
+        ? _manualAddrController.text.trim()
+        : (_mdnsAddr ?? pc.lastAddr);
+
+    setState(() {
+      _connecting = true;
+      _error = null;
+    });
+    try {
+      await rust.connectPaired(
+        identityBlob: blob,
+        pcFpHex: pc.pcFpHex,
+        addr: targetAddr,
+      );
+      final updated = PairedPcRecord(
+        pcName: pc.pcName,
+        pcFpHex: pc.pcFpHex,
+        pcFpShort: pc.pcFpShort,
+        lastAddr: targetAddr,
+      );
+      await _store.savePairedPc(updated);
+      await _stopMdns();
+      await _acquireDeviceLocks();
+      await _resetProbes();
+      _startPolling();
+      if (!mounted) return;
+      setState(() {
+        _pairedPc = updated;
+        _manualAddrController.text = updated.lastAddr;
         _connecting = false;
         _connected = true;
-        _fpPrefix = info.fpPrefix;
       });
     } catch (e) {
       if (!mounted) return;
@@ -168,21 +364,38 @@ class _ExperimentPageState extends State<ExperimentPage>
     }
   }
 
+  Future<void> _forgetPc() async {
+    _disconnect();
+    await _stopMdns();
+    await _store.clearPairedPc();
+    if (!mounted) return;
+    setState(() {
+      _pairedPc = null;
+      _mdnsAddr = null;
+      _error = null;
+    });
+  }
+
   void _disconnect({String? reason}) {
     _pollTimer?.cancel();
     _pollTimer = null;
+    _sasTimer?.cancel();
     if (widget.initError == null) {
-      rust.disconnectExperiment();
+      rust.disconnectSession();
     }
     _releaseDeviceLocks();
     _activePointer = null;
     if (!mounted) return;
     setState(() {
       _connected = false;
+      _pairingInFlight = false;
+      _sasCode = null;
       _metrics = null;
-      _fpPrefix = '';
       _error = reason;
     });
+    if (_pairedPc != null) {
+      _startMdns();
+    }
   }
 
   void _startPolling() {
@@ -296,14 +509,37 @@ class _ExperimentPageState extends State<ExperimentPage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: _connected ? _buildPadScreen() : _buildConnectScreen(),
+    Widget body;
+    if (_loading) {
+      body = const Center(child: CircularProgressIndicator());
+    } else if (_connected) {
+      body = _buildPadScreen();
+    } else if (_pairingInFlight) {
+      body = _buildWaitingScreen();
+    } else if (_pairedPc != null) {
+      body = _buildPairedHomeScreen(_pairedPc!);
+    } else {
+      body = _buildUnpairedScreen();
+    }
+    return Scaffold(body: SafeArea(child: body));
+  }
+
+  Widget _buildErrorBanner() {
+    if (_error == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF472121),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(_error!, style: const TextStyle(color: Color(0xFFFCA5A5))),
       ),
     );
   }
 
-  Widget _buildConnectScreen() {
+  Widget _buildUnpairedScreen() {
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -318,56 +554,176 @@ class _ExperimentPageState extends State<ExperimentPage>
               ),
               const SizedBox(height: 6),
               const Text(
-                'Milestone 1 — Latency experiment',
+                'Pair this phone with your Windows PC using a one-time QR code.',
                 style: TextStyle(fontSize: 15, color: Colors.white70),
               ),
+              _buildErrorBanner(),
               const SizedBox(height: 24),
-              TextField(
-                controller: _addrController,
-                keyboardType: TextInputType.url,
-                decoration: const InputDecoration(
-                  labelText: 'PC Address (from PC window)',
-                  hintText: '192.168.29.150:54321',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _codeController,
-                textCapitalization: TextCapitalization.characters,
-                autocorrect: false,
-                decoration: const InputDecoration(
-                  labelText: 'Secret code (8 characters)',
-                  hintText: 'ABCD-2345',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF472121),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    _error!,
-                    style: const TextStyle(color: Color(0xFFFCA5A5)),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 20),
               SizedBox(
-                height: 52,
-                child: FilledButton(
-                  onPressed: _connecting ? null : _connect,
-                  child: Text(_connecting ? 'Connecting…' : 'Connect'),
+                height: 54,
+                child: FilledButton.icon(
+                  onPressed: widget.initError != null ? null : _scanQrAndPair,
+                  icon: const Icon(Icons.qr_code_scanner),
+                  label: const Text('Scan QR Code'),
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 48,
+                child: OutlinedButton(
+                  onPressed: widget.initError != null ? null : _pasteAndPair,
+                  child: const Text('Paste pairing text (fallback)'),
                 ),
               ),
               const SizedBox(height: 16),
               const Text(
-                'Start the experiment on your Windows PC first and connect both devices to the same 5 GHz Wi-Fi.',
+                'On your PC, click "Add device" in Touch Deck to display the QR code (valid for 2 minutes, one use only).',
                 style: TextStyle(fontSize: 13, color: Colors.white60),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWaitingScreen() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 20),
+            const Text(
+              'Waiting for approval on your PC…',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              _sasCode ?? 'Checking code…',
+              style: const TextStyle(
+                fontSize: 38,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 4,
+                fontFamily: 'monospace',
+                color: Color(0xFFF4D06F),
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Confirm this 6-digit code matches the PC screen, then click Allow on your PC.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: Colors.white70),
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              height: 48,
+              child: OutlinedButton(
+                onPressed: () => _disconnect(),
+                child: const Text('Cancel'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPairedHomeScreen(PairedPcRecord pc) {
+    final addrSource = _mdnsAddr != null
+        ? 'Found on Wi-Fi: $_mdnsAddr'
+        : 'Saved address: ${pc.lastAddr}';
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Touch Deck',
+                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF191C20),
+                  border: Border.all(color: const Color(0xFF2A3037)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      pc.pcName,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Pinned key: ${pc.pcFpShort}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontFamily: 'monospace',
+                        color: Colors.white70,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      addrSource,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: _mdnsAddr != null
+                            ? const Color(0xFF6EE7B7)
+                            : Colors.white60,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_showManual) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _manualAddrController,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'Manual PC Address (fallback)',
+                    hintText: '192.168.29.150:47830',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+              _buildErrorBanner(),
+              const SizedBox(height: 20),
+              SizedBox(
+                height: 54,
+                child: FilledButton(
+                  onPressed: _connecting ? null : _connectPaired,
+                  child: Text(_connecting ? 'Connecting…' : 'Connect'),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextButton(
+                onPressed: () => setState(() => _showManual = !_showManual),
+                child: Text(
+                  _showManual
+                      ? 'Use automatic discovery'
+                      : 'Enter IP address manually',
+                ),
+              ),
+              const Divider(height: 28),
+              SizedBox(
+                height: 48,
+                child: OutlinedButton(
+                  onPressed: _forgetPc,
+                  child: const Text('Forget PC / Pair a new device'),
+                ),
               ),
             ],
           ),
@@ -396,18 +752,18 @@ class _ExperimentPageState extends State<ExperimentPage>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Connected',
-                      style: TextStyle(
+                    Text(
+                      'Connected • ${_pairedPc?.pcName ?? "PC"}',
+                      style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
                         color: Color(0xFF6EE7B7),
                       ),
                     ),
                     Text(
-                      'Verify matches PC: $_fpPrefix',
+                      'Pinned mTLS: ${_pairedPc?.pcFpShort ?? ""}',
                       style: const TextStyle(
-                        fontSize: 13,
+                        fontSize: 12,
                         color: Colors.white70,
                         fontFamily: 'monospace',
                       ),
@@ -465,7 +821,7 @@ class _ExperimentPageState extends State<ExperimentPage>
                 height: 48,
                 child: TextButton(
                   onPressed: _resetProbes,
-                  child: const Text('Reset probe'),
+                  child: const Text('Reset'),
                 ),
               ),
               SizedBox(

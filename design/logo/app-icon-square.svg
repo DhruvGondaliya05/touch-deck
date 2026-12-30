@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-labelledby="title">
+  <title id="title">Touch Deck App Icon</title>
+  <defs>
+    <linearGradient id="chassis" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#222B38"/>
+      <stop offset="100%" stop-color="#14181F"/>
+    </linearGradient>
+  </defs>
+  <rect x="52" y="52" width="920" height="920" rx="220" fill="url(#chassis)" stroke="#404E66" stroke-width="14"/>
+  <g transform="translate(172, 172) scale(2.65625)">
+    <path fill="#EEF3FA" d="M 44 40 H 196 A 24 24 0 0 1 220 64 V 66 A 12 12 0 0 1 196 66 V 65 A 3 3 0 0 0 193 62 H 47 A 3 3 0 0 0 44 65 V 149 A 3 3 0 0 0 47 152 H 132 A 12 12 0 0 1 132 176 H 44 A 24 24 0 0 1 20 152 V 64 A 24 24 0 0 1 44 40 Z"/>
+    <rect x="64" y="192" width="72" height="24" rx="12" fill="#EEF3FA"/>
+    <path fill="#5B9DFF" fill-rule="evenodd" d="M 180 94 H 218 A 18 18 0 0 1 236 112 V 198 A 18 18 0 0 1 218 216 H 180 A 18 18 0 0 1 162 198 V 112 A 18 18 0 0 1 180 94 Z M 184 114 H 214 A 6 6 0 0 1 220 120 V 176 A 6 6 0 0 1 214 182 H 184 A 6 6 0 0 1 178 176 V 120 A 6 6 0 0 1 184 114 Z"/>
+    <circle cx="199" cy="148" r="10.5" fill="#5B9DFF"/>
+  </g>
+</svg>

@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/logo/lockup-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="design/logo/lockup-light.svg" />
+    <img alt="Touch Deck" src="design/logo/lockup-dark.svg" width="460" />
+  </picture>
+</p>
+
 # Touch Deck
 
 Turn an Android phone (Android 10+) into a low-latency, local Wi-Fi controller for a Windows 10/11 PC:

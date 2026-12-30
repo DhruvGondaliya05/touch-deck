@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../design/tokens.dart';
 
-/// Theme-specific minimalist Touch Deck brand emblem matching DESIGN.md.
+/// Approved Touch Deck "Phone & PC" brand emblem (`design/logo/symbol-dark.svg`).
+/// Automatically adapts to each theme's text and signal colors.
 class TouchDeckBrandMark extends StatelessWidget {
-  const TouchDeckBrandMark({super.key, required this.palette, this.size = 20});
+  const TouchDeckBrandMark({super.key, required this.palette, this.size = 24});
 
   final TouchDeckPalette palette;
   final double size;
@@ -24,73 +25,80 @@ class _BrandMarkPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final s = size.width / 20.0;
-    final stroke = Paint()
-      ..style = PaintingStyle.stroke
-      ..color = palette.textPrimary
-      ..strokeWidth = 1.6 * s
-      ..strokeCap = StrokeCap.round;
-    final signalFill = Paint()
+    final s = size.width / 256.0;
+    final mainPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..color = palette.textPrimary;
+    final signalPaint = Paint()
       ..style = PaintingStyle.fill
       ..color = palette.signal;
-    final signalStroke = Paint()
-      ..style = PaintingStyle.stroke
-      ..color = palette.signal
-      ..strokeWidth = 1.8 * s
-      ..strokeCap = StrokeCap.round;
 
-    switch (palette.id) {
-      case TouchDeckThemeId.monolith:
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(2.5 * s, 2.5 * s, 15 * s, 15 * s),
-            Radius.circular(4 * s),
-          ),
-          stroke,
-        );
-        canvas.drawCircle(Offset(10 * s, 10 * s), 3.1 * s, signalFill);
-      case TouchDeckThemeId.atelierStone:
-        stroke.strokeWidth = 1.3 * s;
-        canvas.drawCircle(Offset(10 * s, 10 * s), 7.2 * s, stroke);
-        canvas.drawCircle(Offset(10 * s, 10 * s), 2.8 * s, signalFill);
-      case TouchDeckThemeId.amberConsole:
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(2.5 * s, 4.5 * s, 15 * s, 11 * s),
-            Radius.circular(2.5 * s),
-          ),
-          stroke,
-        );
-        signalStroke.strokeWidth = 2.2 * s;
-        canvas.drawLine(
-          Offset(6.5 * s, 10 * s),
-          Offset(13.5 * s, 10 * s),
-          signalStroke,
-        );
-      case TouchDeckThemeId.copperWorkshop:
-        final path = Path()
-          ..moveTo(10 * s, 2 * s)
-          ..lineTo(17 * s, 6 * s)
-          ..lineTo(17 * s, 14 * s)
-          ..lineTo(10 * s, 18 * s)
-          ..lineTo(3 * s, 14 * s)
-          ..lineTo(3 * s, 6 * s)
-          ..close();
-        canvas.drawPath(path, stroke);
-        canvas.drawCircle(Offset(10 * s, 10 * s), 2.6 * s, signalFill);
-      case TouchDeckThemeId.ultravioletLab:
-        canvas.drawCircle(Offset(8.2 * s, 10 * s), 5.2 * s, stroke);
-        signalStroke.strokeWidth = 1.6 * s;
-        canvas.drawCircle(Offset(12.6 * s, 10 * s), 3.6 * s, signalStroke);
-      case TouchDeckThemeId.fieldStudio:
-        canvas.drawCircle(Offset(10 * s, 10 * s), 7.4 * s, stroke);
-        canvas.drawCircle(Offset(10 * s, 10 * s), 2.8 * s, signalFill);
-    }
+    // PC monitor frame cut cleanly around lower-right phone (no masks needed)
+    final monitor = Path()
+      ..moveTo(44 * s, 40 * s)
+      ..lineTo(196 * s, 40 * s)
+      ..arcToPoint(Offset(220 * s, 64 * s), radius: Radius.circular(24 * s))
+      ..lineTo(220 * s, 66 * s)
+      ..arcToPoint(Offset(196 * s, 66 * s), radius: Radius.circular(12 * s))
+      ..lineTo(196 * s, 65 * s)
+      ..arcToPoint(
+        Offset(193 * s, 62 * s),
+        radius: Radius.circular(3 * s),
+        clockwise: false,
+      )
+      ..lineTo(47 * s, 62 * s)
+      ..arcToPoint(
+        Offset(44 * s, 65 * s),
+        radius: Radius.circular(3 * s),
+        clockwise: false,
+      )
+      ..lineTo(44 * s, 149 * s)
+      ..arcToPoint(
+        Offset(47 * s, 152 * s),
+        radius: Radius.circular(3 * s),
+        clockwise: false,
+      )
+      ..lineTo(132 * s, 152 * s)
+      ..arcToPoint(Offset(132 * s, 176 * s), radius: Radius.circular(12 * s))
+      ..lineTo(44 * s, 176 * s)
+      ..arcToPoint(Offset(20 * s, 152 * s), radius: Radius.circular(24 * s))
+      ..lineTo(20 * s, 64 * s)
+      ..arcToPoint(Offset(44 * s, 40 * s), radius: Radius.circular(24 * s))
+      ..close();
+    canvas.drawPath(monitor, mainPaint);
+
+    // Monitor stand bar
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(64 * s, 192 * s, 72 * s, 24 * s),
+        Radius.circular(12 * s),
+      ),
+      mainPaint,
+    );
+
+    // Nested touch-phone controller with cutout screen
+    final phone = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(162 * s, 94 * s, 74 * s, 122 * s),
+          Radius.circular(18 * s),
+        ),
+      )
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(178 * s, 114 * s, 42 * s, 68 * s),
+          Radius.circular(6 * s),
+        ),
+      );
+    canvas.drawPath(phone, signalPaint);
+
+    // Active touch point dot on phone screen
+    canvas.drawCircle(Offset(199 * s, 148 * s), 10.5 * s, signalPaint);
   }
 
   @override
   bool shouldRepaint(covariant _BrandMarkPainter oldDelegate) =>
-      oldDelegate.palette.id != palette.id ||
       oldDelegate.palette.signal != palette.signal ||
       oldDelegate.palette.textPrimary != palette.textPrimary;
 }

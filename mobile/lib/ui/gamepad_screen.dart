@@ -9,12 +9,13 @@ import '../gamepad_models.dart';
 import '../src/rust/api.dart' as rust;
 import 'brand_mark.dart';
 
-/// Responsive Xbox 360 virtual gamepad with multitouch, live tilt steering,
-/// rumble feedback, and an editable layout saved locally on the phone.
+/// Ergonomic virtual Xbox 360 gamepad with multitouch, tilt steering, rumble
+/// feedback, and an editable layout saved locally on the phone.
 ///
-/// Honors no-forced-rotation: renders full-width Landscape matching
-/// `design/mockups/phone-gamepad.html` when sideways and a playable Portrait
-/// fallback with a manual Rotate button when upright.
+/// Landscape mirrors a real **asymmetric Xbox 360 controller**:
+/// - Left grip: wide outer `LT` + `LB`, **`LS` upper-outer**, **`+` D-pad lower-inner**, `L3` corner pill.
+/// - Right grip: `RB` + wide outer `RT`, **`ABXY` upper-outer**, **`RS` lower-inner**, `R3` corner pill.
+/// - Quiet center column: tilt gauge strip, `View / Guide / Menu`, and `Tabs / Edit / Labels`.
 class GamepadScreen extends StatefulWidget {
   const GamepadScreen({
     super.key,
@@ -66,8 +67,8 @@ class _GamepadScreenState extends State<GamepadScreen> {
   Timer? _rumbleRefreshTimer;
 
   // Active multitouch state tracked per pointer ID.
-  final Map<int, int> _btnPointers = {}; // pointerId -> single button bit
-  final Map<int, bool> _triggerPointers = {}; // pointerId -> isRightTrigger
+  final Map<int, int> _btnPointers = {};
+  final Map<int, bool> _triggerPointers = {};
   int _dpadMask = 0;
   final Map<int, int> _dpadPointers = {};
 
@@ -92,7 +93,6 @@ class _GamepadScreenState extends State<GamepadScreen> {
 
   int get _ltValue => _triggerPointers.values.any((isR) => !isR) ? 255 : 0;
   int get _rtValue => _triggerPointers.values.any((isR) => isR) ? 255 : 0;
-
   bool get _isRumbling => widget.rumbleLarge > 4 || widget.rumbleSmall > 4;
 
   @override
@@ -138,9 +138,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
     try {
       final ok = await _platform.invokeMethod<bool>('hasRotationSensor');
       if (mounted && ok != null) setState(() => _hasSensor = ok);
-    } catch (_) {
-      // Non-Android / unit tests.
-    }
+    } catch (_) {}
   }
 
   void _updateConfig(GamepadLayoutConfig next) {
@@ -207,9 +205,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
           if (mounted) setState(() => _hasSensor = false);
         },
       );
-    } catch (_) {
-      // Ignored in tests.
-    }
+    } catch (_) {}
   }
 
   void _stopSensor() {
@@ -352,9 +348,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
         rightY: 0,
         flags: 0,
       );
-    } catch (_) {
-      // Ignored in tests when Rust FFI isn't initialized.
-    }
+    } catch (_) {}
   }
 
   void _clearAllHeld() {
@@ -402,7 +396,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
     final center = Offset(size.width / 2, size.height / 2);
     final d = local - center;
     var mask = 0;
-    final thresh = size.width * 0.14;
+    final thresh = size.width * 0.13;
     if (d.dy < -thresh) mask |= GpBtn.dpadUp;
     if (d.dy > thresh) mask |= GpBtn.dpadDown;
     if (d.dx < -thresh) mask |= GpBtn.dpadLeft;
@@ -509,7 +503,23 @@ class _GamepadScreenState extends State<GamepadScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Show beginner helper labels',
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Shows Move, Look, Aim, and Shoot hints next to controls.',
+                      style: TextStyle(color: p.textSecondary, fontSize: 12),
+                    ),
+                    value: _config.showLabels,
+                    onChanged: (v) => apply(_config.copyWith(showLabels: v)),
+                  ),
+                  const Divider(),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(
@@ -721,7 +731,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
     final placement = _config.placementFor(id);
     final selected = _editMode && _selectedCluster == id;
     final scaled = Transform.scale(scale: placement.scale, child: child);
-    final translated = Transform.translate(
+    return Transform.translate(
       offset: Offset(
         placement.dx * canvasSize.width,
         placement.dy * canvasSize.height,
@@ -758,9 +768,10 @@ class _GamepadScreenState extends State<GamepadScreen> {
             )
           : scaled,
     );
-    return translated;
   }
 
+  /// Ergonomic contoured shoulder pair: outer analog trigger (`LT`/`RT`) is
+  /// wider (`58%`) for natural index-finger comfort, inner bumper is `42%`.
   Widget _shoulderPair(
     TouchDeckPalette p, {
     required bool isRight,
@@ -773,6 +784,9 @@ class _GamepadScreenState extends State<GamepadScreen> {
     final trigBtn = _RawHoldButton(
       key: Key(isRight ? 'gp_rt' : 'gp_lt'),
       label: isRight ? 'RT' : 'LT',
+      sub: _config.showLabels
+          ? (isRight ? 'Shoot / Gas' : 'Aim / Brake')
+          : null,
       active: trigActive,
       palette: p,
       minHeight: height,
@@ -792,14 +806,14 @@ class _GamepadScreenState extends State<GamepadScreen> {
     return Row(
       children: isRight
           ? [
-              Expanded(child: bumpBtn),
+              Expanded(flex: 42, child: bumpBtn),
               const SizedBox(width: 8),
-              Expanded(child: trigBtn),
+              Expanded(flex: 58, child: trigBtn),
             ]
           : [
-              Expanded(child: trigBtn),
+              Expanded(flex: 58, child: trigBtn),
               const SizedBox(width: 8),
-              Expanded(child: bumpBtn),
+              Expanded(flex: 42, child: bumpBtn),
             ],
     );
   }
@@ -808,8 +822,8 @@ class _GamepadScreenState extends State<GamepadScreen> {
     final steerFrac = (_tiltAngleDeg / math.max(1.0, _config.tiltMaxAngleDeg))
         .clamp(-1.0, 1.0);
     return Container(
-      constraints: const BoxConstraints(minHeight: 48),
-      padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 12, vertical: 4),
+      constraints: const BoxConstraints(minHeight: 46),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10, vertical: 4),
       decoration: BoxDecoration(
         color: p.well,
         borderRadius: BorderRadius.circular(999),
@@ -825,7 +839,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
             borderRadius: BorderRadius.circular(999),
             onTap: () => _openCalibrationSheet(p),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -837,11 +851,11 @@ class _GamepadScreenState extends State<GamepadScreen> {
                       shape: BoxShape.circle,
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 5),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      _config.tiltEnabled ? 'Tilt ON' : 'Tilt OFF',
+                      _config.tiltEnabled ? 'Tilt ON' : 'Tilt',
                       maxLines: 1,
                       style: TextStyle(
                         fontFamily: p.bodyFont,
@@ -851,20 +865,14 @@ class _GamepadScreenState extends State<GamepadScreen> {
                       ),
                     ),
                   ),
-                  if (!compact) ...[
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          '${_tiltAngleDeg.toStringAsFixed(1)}° · DZ ${_config.tiltDeadZoneDeg.round()}°',
-                          maxLines: 1,
-                          style: TextStyle(
-                            fontFamily: p.monoFont,
-                            fontSize: 11.5,
-                            color: p.textSecondary,
-                          ),
-                        ),
+                  if (!compact && _config.tiltEnabled) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      '${_tiltAngleDeg.toStringAsFixed(0)}°',
+                      style: TextStyle(
+                        fontFamily: p.monoFont,
+                        fontSize: 11,
+                        color: p.textSecondary,
                       ),
                     ),
                   ],
@@ -872,20 +880,20 @@ class _GamepadScreenState extends State<GamepadScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           Expanded(
             child: LayoutBuilder(
               builder: (_, box) {
                 final w = box.maxWidth;
                 final needleX = ((steerFrac + 1.0) / 2.0) * (w - 4.0);
                 return SizedBox(
-                  height: 16,
+                  height: 14,
                   child: Stack(
                     alignment: Alignment.centerLeft,
                     children: [
                       Container(
                         width: w,
-                        height: 6,
+                        height: 5,
                         decoration: BoxDecoration(
                           color: p.bg,
                           borderRadius: BorderRadius.circular(99),
@@ -912,11 +920,11 @@ class _GamepadScreenState extends State<GamepadScreen> {
           ),
           const SizedBox(width: 6),
           SizedBox(
-            height: 36,
+            height: 32,
             child: OutlinedButton(
               style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                minimumSize: const Size(0, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                minimumSize: const Size(0, 32),
                 side: BorderSide(color: p.borderControl),
               ),
               onPressed: _config.tiltEnabled
@@ -925,11 +933,11 @@ class _GamepadScreenState extends State<GamepadScreen> {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  _config.tiltEnabled ? 'Recenter' : 'Tune',
+                  _config.tiltEnabled ? 'Zero' : 'Tune',
                   maxLines: 1,
                   style: TextStyle(
                     fontFamily: p.bodyFont,
-                    fontSize: 11.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: p.textPrimary,
                   ),
@@ -949,10 +957,8 @@ class _GamepadScreenState extends State<GamepadScreen> {
   }) {
     final out = isRight ? _rsOut : _lsOut;
     final deflected = (isRight ? _rsPointer : _lsPointer) != null;
-    final capSize = wellSize * 0.49;
+    final capSize = wellSize * 0.48;
     final maxShift = (wellSize - capSize) * 0.46;
-    final clickBit = isRight ? GpBtn.rightThumb : GpBtn.leftThumb;
-    final clickActive = (_buttonsMask & clickBit) != 0;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -977,8 +983,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
           },
           onPointerMove: (e) {
             if (_editMode) return;
-            final activePtr = isRight ? _rsPointer : _lsPointer;
-            if (e.pointer != activePtr) return;
+            if (e.pointer != (isRight ? _rsPointer : _lsPointer)) return;
             _updateStick(
               isRight: isRight,
               local: e.localPosition,
@@ -1002,25 +1007,16 @@ class _GamepadScreenState extends State<GamepadScreen> {
               shape: BoxShape.circle,
               color: p.well,
               border: Border.all(
-                color: deflected ? p.signal : p.hairline,
-                width: deflected ? 1.5 : 1.0,
+                color: deflected
+                    ? p.signal
+                    : p.borderControl.withValues(alpha: 0.45),
+                width: deflected ? 1.8 : 1.0,
               ),
             ),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Container(
-                  width: wellSize * 0.80,
-                  height: wellSize * 0.80,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: p.borderControl.withValues(alpha: 0.45),
-                      width: 1.0,
-                    ),
-                  ),
-                ),
-                Transform.translate(
+            child: CustomPaint(
+              painter: _StickGuidePainter(palette: p, active: deflected),
+              child: Center(
+                child: Transform.translate(
                   offset: Offset(out.normX * maxShift, out.normY * maxShift),
                   child: Container(
                     width: capSize,
@@ -1031,7 +1027,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
                       color: deflected ? p.keyPressed : p.key,
                       border: Border.all(
                         color: deflected ? p.signal : p.borderControl,
-                        width: 1.5,
+                        width: 1.6,
                       ),
                     ),
                     child: Text(
@@ -1040,94 +1036,120 @@ class _GamepadScreenState extends State<GamepadScreen> {
                         fontFamily: p.monoFont,
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
-                        color: deflected ? p.textPrimary : p.textSecondary,
+                        color: deflected ? p.signalText : p.textSecondary,
                       ),
                     ),
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ),
-        const SizedBox(height: 6),
-        SizedBox(
-          width: math.max(54, wellSize * 0.50),
-          height: 32,
-          child: _RawHoldButton(
-            label: isRight ? 'R3' : 'L3',
-            active: clickActive,
-            palette: p,
-            minHeight: 32,
-            onDown: (pid) => _pressBtn(pid, clickBit),
-            onUp: _releaseBtn,
+        if (_config.showLabels) ...[
+          const SizedBox(height: 3),
+          Text(
+            isRight ? 'Look' : 'Move',
+            style: TextStyle(
+              fontFamily: p.bodyFont,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: p.textSecondary,
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
 
-  Widget _dpadCluster(TouchDeckPalette p, {required double cell}) {
-    final total = cell * 3 + 6;
-    Widget arrowCell(IconData icon, int bit) {
-      final lit = (_dpadMask & bit) != 0;
-      return Container(
-        width: cell,
-        height: cell,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: lit ? p.signal : p.key,
-          borderRadius: BorderRadius.circular(p.controlRadius),
-          border: Border.all(color: lit ? p.signal : p.borderControl),
-        ),
-        child: Icon(
-          icon,
-          size: math.max(16, cell * 0.42),
-          color: lit ? p.onSignal : p.textPrimary,
-        ),
-      );
-    }
+  Widget _stickClickPill(TouchDeckPalette p, {required bool isRight}) {
+    final bit = isRight ? GpBtn.rightThumb : GpBtn.leftThumb;
+    final active = (_buttonsMask & bit) != 0;
+    return SizedBox(
+      width: 56,
+      height: 36,
+      child: _RawHoldButton(
+        label: isRight ? 'R3' : 'L3',
+        active: active,
+        palette: p,
+        minHeight: 36,
+        onDown: (pid) => _pressBtn(pid, bit),
+        onUp: _releaseBtn,
+      ),
+    );
+  }
+
+  /// Unified physical `+` cross D-pad with smooth diagonal thumb rolling.
+  Widget _dpadCluster(TouchDeckPalette p, {required double size}) {
+    final arm = size * 0.34;
+    final up = (_dpadMask & GpBtn.dpadUp) != 0;
+    final down = (_dpadMask & GpBtn.dpadDown) != 0;
+    final left = (_dpadMask & GpBtn.dpadLeft) != 0;
+    final right = (_dpadMask & GpBtn.dpadRight) != 0;
 
     return Listener(
       key: const Key('gp_dpad'),
       behavior: HitTestBehavior.opaque,
       onPointerDown: (e) =>
-          _updateDpadPointer(e.pointer, e.localPosition, Size(total, total)),
+          _updateDpadPointer(e.pointer, e.localPosition, Size(size, size)),
       onPointerMove: (e) =>
-          _updateDpadPointer(e.pointer, e.localPosition, Size(total, total)),
+          _updateDpadPointer(e.pointer, e.localPosition, Size(size, size)),
       onPointerUp: (e) => _releaseDpadPointer(e.pointer),
       onPointerCancel: (e) => _releaseDpadPointer(e.pointer),
-      child: SizedBox(
-        width: total,
-        height: total,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: p.well,
+          border: Border.all(color: p.hairline),
+        ),
+        child: Stack(
+          alignment: Alignment.center,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                arrowCell(Icons.keyboard_arrow_up_rounded, GpBtn.dpadUp),
-              ],
+            Align(
+              alignment: Alignment.topCenter,
+              child: _dpadArm(
+                p,
+                Icons.keyboard_arrow_up_rounded,
+                arm,
+                size * 0.36,
+                up,
+              ),
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                arrowCell(Icons.keyboard_arrow_left_rounded, GpBtn.dpadLeft),
-                Container(
-                  width: cell * 0.85,
-                  height: cell * 0.85,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: p.well,
-                  ),
-                ),
-                arrowCell(Icons.keyboard_arrow_right_rounded, GpBtn.dpadRight),
-              ],
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: _dpadArm(
+                p,
+                Icons.keyboard_arrow_down_rounded,
+                arm,
+                size * 0.36,
+                down,
+              ),
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                arrowCell(Icons.keyboard_arrow_down_rounded, GpBtn.dpadDown),
-              ],
+            Align(
+              alignment: Alignment.centerLeft,
+              child: _dpadArm(
+                p,
+                Icons.keyboard_arrow_left_rounded,
+                size * 0.36,
+                arm,
+                left,
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: _dpadArm(
+                p,
+                Icons.keyboard_arrow_right_rounded,
+                size * 0.36,
+                arm,
+                right,
+              ),
+            ),
+            Container(
+              width: arm * 0.62,
+              height: arm * 0.62,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: p.bg),
             ),
           ],
         ),
@@ -1135,8 +1157,32 @@ class _GamepadScreenState extends State<GamepadScreen> {
     );
   }
 
-  Widget _abxyCluster(TouchDeckPalette p, {required double cell}) {
-    final total = cell * 3 + 6;
+  Widget _dpadArm(
+    TouchDeckPalette p,
+    IconData icon,
+    double w,
+    double h,
+    bool active,
+  ) {
+    return Container(
+      width: w,
+      height: h,
+      margin: const EdgeInsets.all(2),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: active ? p.signal : p.key,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: active ? p.signal : p.borderControl,
+          width: 1.0,
+        ),
+      ),
+      child: Icon(icon, size: 18, color: active ? p.onSignal : p.textPrimary),
+    );
+  }
+
+  Widget _abxyCluster(TouchDeckPalette p, {required double size}) {
+    final cell = (size * 0.36).clamp(38.0, 50.0);
     Widget face(String keyName, String letter, int bit) {
       final active = (_buttonsMask & bit) != 0;
       return Listener(
@@ -1146,7 +1192,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
         onPointerUp: (e) => _releaseBtn(e.pointer),
         onPointerCancel: (e) => _releaseBtn(e.pointer),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 90),
+          duration: const Duration(milliseconds: 80),
           width: cell,
           height: cell,
           alignment: Alignment.center,
@@ -1155,14 +1201,14 @@ class _GamepadScreenState extends State<GamepadScreen> {
             color: active ? p.signal : p.key,
             border: Border.all(
               color: active ? p.signal : p.borderControl,
-              width: 1.5,
+              width: 1.6,
             ),
           ),
           child: Text(
             letter,
             style: TextStyle(
               fontFamily: p.displayFont,
-              fontSize: math.max(15, cell * 0.36),
+              fontSize: math.max(15, cell * 0.38),
               fontWeight: FontWeight.w700,
               color: active ? p.onSignal : p.textPrimary,
             ),
@@ -1172,22 +1218,26 @@ class _GamepadScreenState extends State<GamepadScreen> {
     }
 
     return SizedBox(
-      width: total,
-      height: total,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [face('gp_y', 'Y', GpBtn.y)],
+          Align(
+            alignment: Alignment.topCenter,
+            child: face('gp_y', 'Y', GpBtn.y),
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [face('gp_x', 'X', GpBtn.x), face('gp_b', 'B', GpBtn.b)],
+          Align(
+            alignment: Alignment.centerLeft,
+            child: face('gp_x', 'X', GpBtn.x),
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [face('gp_a', 'A', GpBtn.a)],
+          Align(
+            alignment: Alignment.centerRight,
+            child: face('gp_b', 'B', GpBtn.b),
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: face('gp_a', 'A', GpBtn.a),
           ),
         ],
       ),
@@ -1238,7 +1288,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1250,8 +1300,8 @@ class _GamepadScreenState extends State<GamepadScreen> {
               onPointerUp: (e) => _releaseBtn(e.pointer),
               onPointerCancel: (e) => _releaseBtn(e.pointer),
               child: Container(
-                width: 50,
-                height: 50,
+                width: 48,
+                height: 48,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
@@ -1265,9 +1315,11 @@ class _GamepadScreenState extends State<GamepadScreen> {
             _pillHoldBtn(p, 'Menu', GpBtn.start),
           ],
         ),
-        const SizedBox(height: 8),
-        Row(
-          mainAxisSize: MainAxisSize.min,
+        const SizedBox(height: 12),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 6,
+          runSpacing: 6,
           children: [
             if (isLandscape)
               _miniActionChip(
@@ -1276,7 +1328,6 @@ class _GamepadScreenState extends State<GamepadScreen> {
                 'Tabs',
                 widget.onOpenTabs,
               ),
-            if (isLandscape) const SizedBox(width: 6),
             _miniActionChip(
               p,
               Icons.open_with_rounded,
@@ -1293,24 +1344,31 @@ class _GamepadScreenState extends State<GamepadScreen> {
               },
               highlight: _editMode,
             ),
-            if (!isLandscape) ...[
-              const SizedBox(width: 6),
+            _miniActionChip(
+              p,
+              Icons.label_outline_rounded,
+              'Labels',
+              () => _updateConfig(
+                _config.copyWith(showLabels: !_config.showLabels),
+              ),
+              highlight: _config.showLabels,
+            ),
+            if (!isLandscape)
               _miniActionChip(
                 p,
                 Icons.screen_rotation_rounded,
                 'Rotate',
                 () => widget.onToggleOrientation(true),
               ),
-            ],
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
             _isRumbling
                 ? 'Vibrating…'
-                : 'Rumble ${_config.rumbleEnabled ? "ready" : "off"} · Multitouch ON',
+                : 'Rumble ${_config.rumbleEnabled ? "ready" : "off"} · Multitouch',
             maxLines: 1,
             style: TextStyle(
               fontFamily: p.bodyFont,
@@ -1326,13 +1384,13 @@ class _GamepadScreenState extends State<GamepadScreen> {
   Widget _pillHoldBtn(TouchDeckPalette p, String label, int bit) {
     final active = (_buttonsMask & bit) != 0;
     return SizedBox(
-      width: 52,
-      height: 48,
+      width: 50,
+      height: 44,
       child: _RawHoldButton(
         label: label,
         active: active,
         palette: p,
-        minHeight: 48,
+        minHeight: 44,
         onDown: (pid) => _pressBtn(pid, bit),
         onUp: _releaseBtn,
       ),
@@ -1353,8 +1411,8 @@ class _GamepadScreenState extends State<GamepadScreen> {
         onTap();
       },
       child: Container(
-        height: 36,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 9),
         decoration: BoxDecoration(
           color: highlight ? p.signal : p.surface,
           borderRadius: BorderRadius.circular(999),
@@ -1363,13 +1421,13 @@ class _GamepadScreenState extends State<GamepadScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: highlight ? p.onSignal : p.textPrimary),
+            Icon(icon, size: 13, color: highlight ? p.onSignal : p.textPrimary),
             const SizedBox(width: 4),
             Text(
               label,
               style: TextStyle(
                 fontFamily: p.bodyFont,
-                fontSize: 11.5,
+                fontSize: 11,
                 fontWeight: FontWeight.w600,
                 color: highlight ? p.onSignal : p.textPrimary,
               ),
@@ -1385,7 +1443,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
     final place = _config.placementFor(sel);
     return Container(
       margin: const EdgeInsets.only(top: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       decoration: BoxDecoration(
         color: p.surface,
         borderRadius: BorderRadius.circular(p.controlRadius),
@@ -1442,20 +1500,26 @@ class _GamepadScreenState extends State<GamepadScreen> {
     );
   }
 
+  /// True asymmetric Xbox 360 Landscape ergonomics with contoured grip arcs:
+  /// Left hand: `LS` upper-outer, `+` D-pad lower-inner, `L3` tucked bottom-left.
+  /// Right hand: `ABXY` upper-outer, `RS` lower-inner, `R3` tucked bottom-right.
   Widget _buildLandscape(TouchDeckPalette p, Size size) {
-    final stickSize = (size.height * 0.34).clamp(96.0, 148.0);
-    final dpadCell = (size.height * 0.115).clamp(38.0, 48.0);
-    final abxyCell = (size.height * 0.12).clamp(40.0, 52.0);
-    final shoulderWidth = (size.width * 0.21).clamp(140.0, 200.0);
+    final playH = math.max(
+      210.0,
+      size.height - 76.0 - (_editMode ? 52.0 : 0.0),
+    );
+    final stickSize = (playH * 0.43).clamp(104.0, 138.0);
+    final padSize = (playH * 0.41).clamp(104.0, 136.0);
+    final abxySize = (playH * 0.46).clamp(116.0, 146.0);
+    final centerW = (size.width * 0.24).clamp(176.0, 210.0);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
       child: Column(
         children: [
           Row(
             children: [
-              SizedBox(
-                width: shoulderWidth,
+              Expanded(
                 child: _wrapEditable(
                   GamepadClusterId.ltLb,
                   size,
@@ -1463,11 +1527,13 @@ class _GamepadScreenState extends State<GamepadScreen> {
                   _shoulderPair(p, isRight: false, height: 48),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(child: _tiltStrip(p, compact: size.width < 760)),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               SizedBox(
-                width: shoulderWidth,
+                width: centerW,
+                child: _tiltStrip(p, compact: size.width < 820),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
                 child: _wrapEditable(
                   GamepadClusterId.rbRt,
                   size,
@@ -1477,31 +1543,51 @@ class _GamepadScreenState extends State<GamepadScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 8),
           Expanded(
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // LEFT ERGONOMIC GRIP (LS upper-outer, D-pad lower-inner)
                 Expanded(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      _wrapEditable(
-                        GamepadClusterId.leftStick,
-                        size,
-                        p,
-                        _thumbStick(p, isRight: false, wellSize: stickSize),
-                      ),
-                      _wrapEditable(
-                        GamepadClusterId.dpad,
-                        size,
-                        p,
-                        _dpadCluster(p, cell: dpadCell),
-                      ),
-                    ],
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: p.surface.withValues(alpha: 0.52),
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(color: p.hairline),
+                    ),
+                    padding: const EdgeInsets.all(10),
+                    child: Stack(
+                      children: [
+                        Align(
+                          alignment: Alignment.topLeft,
+                          child: _wrapEditable(
+                            GamepadClusterId.leftStick,
+                            size,
+                            p,
+                            _thumbStick(p, isRight: false, wellSize: stickSize),
+                          ),
+                        ),
+                        Align(
+                          alignment: Alignment.bottomLeft,
+                          child: _stickClickPill(p, isRight: false),
+                        ),
+                        Align(
+                          alignment: Alignment.bottomRight,
+                          child: _wrapEditable(
+                            GamepadClusterId.dpad,
+                            size,
+                            p,
+                            _dpadCluster(p, size: padSize),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
+                // QUIET CENTER COLUMN
                 SizedBox(
-                  width: 186,
+                  width: centerW,
                   child: Center(
                     child: _wrapEditable(
                       GamepadClusterId.system,
@@ -1511,23 +1597,41 @@ class _GamepadScreenState extends State<GamepadScreen> {
                     ),
                   ),
                 ),
+                // RIGHT ERGONOMIC GRIP (ABXY upper-outer, RS lower-inner)
                 Expanded(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      _wrapEditable(
-                        GamepadClusterId.abxy,
-                        size,
-                        p,
-                        _abxyCluster(p, cell: abxyCell),
-                      ),
-                      _wrapEditable(
-                        GamepadClusterId.rightStick,
-                        size,
-                        p,
-                        _thumbStick(p, isRight: true, wellSize: stickSize),
-                      ),
-                    ],
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: p.surface.withValues(alpha: 0.52),
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(color: p.hairline),
+                    ),
+                    padding: const EdgeInsets.all(10),
+                    child: Stack(
+                      children: [
+                        Align(
+                          alignment: Alignment.topRight,
+                          child: _wrapEditable(
+                            GamepadClusterId.abxy,
+                            size,
+                            p,
+                            _abxyCluster(p, size: abxySize),
+                          ),
+                        ),
+                        Align(
+                          alignment: Alignment.bottomLeft,
+                          child: _wrapEditable(
+                            GamepadClusterId.rightStick,
+                            size,
+                            p,
+                            _thumbStick(p, isRight: true, wellSize: stickSize),
+                          ),
+                        ),
+                        Align(
+                          alignment: Alignment.bottomRight,
+                          child: _stickClickPill(p, isRight: true),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -1540,8 +1644,8 @@ class _GamepadScreenState extends State<GamepadScreen> {
   }
 
   Widget _buildPortrait(TouchDeckPalette p, Size size) {
-    final stickSize = ((size.width - 56) / 2).clamp(112.0, 152.0);
-    final cell = ((size.width - 76) / 6).clamp(38.0, 48.0);
+    final stickSize = ((size.width - 60) / 2).clamp(112.0, 148.0);
+    final padSize = ((size.width - 48) / 2).clamp(118.0, 148.0);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       child: Column(
@@ -1562,16 +1666,28 @@ class _GamepadScreenState extends State<GamepadScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _dpadCluster(p, cell: cell),
-              _abxyCluster(p, cell: cell),
+              _dpadCluster(p, size: padSize),
+              _abxyCluster(p, size: padSize),
             ],
           ),
           const SizedBox(height: 14),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              _thumbStick(p, isRight: false, wellSize: stickSize),
-              _thumbStick(p, isRight: true, wellSize: stickSize),
+              Column(
+                children: [
+                  _thumbStick(p, isRight: false, wellSize: stickSize),
+                  const SizedBox(height: 6),
+                  _stickClickPill(p, isRight: false),
+                ],
+              ),
+              Column(
+                children: [
+                  _thumbStick(p, isRight: true, wellSize: stickSize),
+                  const SizedBox(height: 6),
+                  _stickClickPill(p, isRight: true),
+                ],
+              ),
             ],
           ),
         ],
@@ -1597,10 +1713,62 @@ class _GamepadScreenState extends State<GamepadScreen> {
   }
 }
 
+class _StickGuidePainter extends CustomPainter {
+  const _StickGuidePainter({required this.palette, required this.active});
+
+  final TouchDeckPalette palette;
+  final bool active;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final r = size.width * 0.40;
+    final tickPaint = Paint()
+      ..color = active
+          ? palette.signal.withValues(alpha: 0.45)
+          : palette.borderControl.withValues(alpha: 0.25)
+      ..strokeWidth = 1.2;
+    canvas.drawCircle(
+      c,
+      r,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = palette.borderControl.withValues(alpha: 0.30)
+        ..strokeWidth = 1.0,
+    );
+    // Cardinal N/S/E/W notch ticks for crisp blind thumb orientation.
+    canvas.drawLine(
+      Offset(c.dx, c.dy - r - 4),
+      Offset(c.dx, c.dy - r + 5),
+      tickPaint,
+    );
+    canvas.drawLine(
+      Offset(c.dx, c.dy + r - 5),
+      Offset(c.dx, c.dy + r + 4),
+      tickPaint,
+    );
+    canvas.drawLine(
+      Offset(c.dx - r - 4, c.dy),
+      Offset(c.dx - r + 5, c.dy),
+      tickPaint,
+    );
+    canvas.drawLine(
+      Offset(c.dx + r - 5, c.dy),
+      Offset(c.dx + r + 4, c.dy),
+      tickPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _StickGuidePainter oldDelegate) =>
+      oldDelegate.active != active || oldDelegate.palette != palette;
+}
+
 class _RawHoldButton extends StatelessWidget {
   const _RawHoldButton({
     super.key,
     required this.label,
+    this.sub,
     required this.active,
     required this.palette,
     required this.minHeight,
@@ -1609,6 +1777,7 @@ class _RawHoldButton extends StatelessWidget {
   });
 
   final String label;
+  final String? sub;
   final bool active;
   final TouchDeckPalette palette;
   final double minHeight;
@@ -1624,7 +1793,7 @@ class _RawHoldButton extends StatelessWidget {
       onPointerUp: (e) => onUp(e.pointer),
       onPointerCancel: (e) => onUp(e.pointer),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 90),
+        duration: const Duration(milliseconds: 80),
         constraints: BoxConstraints(minHeight: minHeight),
         alignment: Alignment.center,
         decoration: BoxDecoration(
@@ -1635,20 +1804,38 @@ class _RawHoldButton extends StatelessWidget {
             width: 1.2,
           ),
         ),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Text(
-              label,
-              maxLines: 1,
-              style: TextStyle(
-                fontFamily: p.bodyFont,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.3,
-                color: active ? p.onSignal : p.textPrimary,
-              ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontFamily: p.bodyFont,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.3,
+                    color: active ? p.onSignal : p.textPrimary,
+                  ),
+                ),
+                if (sub != null)
+                  Text(
+                    sub!,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontFamily: p.bodyFont,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w500,
+                      color: active
+                          ? p.onSignal.withValues(alpha: 0.85)
+                          : p.textSecondary,
+                    ),
+                  ),
+              ],
             ),
           ),
         ),

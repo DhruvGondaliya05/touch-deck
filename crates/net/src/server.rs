@@ -46,12 +46,25 @@ const WATCHDOG_INTERVAL: Duration = Duration::from_millis(200);
 const AUTH_READ_TIMEOUT: Duration = Duration::from_secs(5);
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(90);
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct PendingApproval {
     pub phone_name: String,
     pub phone_fp_short: String,
     pub sas_code: String,
     pub peer_addr: String,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LiveGamepadSnapshot {
+    pub buttons: u16,
+    pub left_trigger: u8,
+    pub right_trigger: u8,
+    pub left_x: i16,
+    pub left_y: i16,
+    pub right_x: i16,
+    pub right_y: i16,
+    pub tilt_active: bool,
+    pub seq: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -125,6 +138,7 @@ struct SharedState<B: InputBackend + Send + 'static> {
     blender_bridge: Mutex<Option<Arc<BlenderBridge>>>,
     gamepad: Mutex<Box<dyn GamepadBackend>>,
     gamepad_seq: Mutex<Option<u32>>,
+    gamepad_live: Mutex<LiveGamepadSnapshot>,
     input_stats: Mutex<RollingWindow<256>>,
     telemetry: Mutex<ServerMetrics>,
 }
@@ -143,6 +157,9 @@ impl<B: InputBackend + Send + 'static> SharedState<B> {
         }
         if let Ok(mut seq) = self.gamepad_seq.lock() {
             *seq = None;
+        }
+        if let Ok(mut live) = self.gamepad_live.lock() {
+            *live = LiveGamepadSnapshot::default();
         }
         if let Ok(frame) = encode_deck_sync_msg(&PhoneDeckSyncMsg::GamepadRumble {
             large_motor: 0,
@@ -291,6 +308,7 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
             blender_bridge: Mutex::new(None),
             gamepad: Mutex::new(Box::new(NoopGamepadBackend)),
             gamepad_seq: Mutex::new(None),
+            gamepad_live: Mutex::new(LiveGamepadSnapshot::default()),
             input_stats: Mutex::new(RollingWindow::new()),
             telemetry: Mutex::new(metrics),
         });
@@ -474,12 +492,45 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
         if let Ok(mut seq) = self.shared.gamepad_seq.lock() {
             *seq = None;
         }
+        if let Ok(mut live) = self.shared.gamepad_live.lock() {
+            *live = LiveGamepadSnapshot::default();
+        }
         if let Ok(frame) = encode_deck_sync_msg(&PhoneDeckSyncMsg::GamepadRumble {
             large_motor: 0,
             small_motor: 0,
         }) {
             let _ = self.shared.sync_tx.send(frame);
         }
+    }
+
+    pub fn gamepad_live_snapshot(&self) -> LiveGamepadSnapshot {
+        self.shared
+            .gamepad_live
+            .lock()
+            .map(|g| *g)
+            .unwrap_or_default()
+    }
+
+    /// Sends a short, self-cancelling rumble pulse to the phone so the owner
+    /// can test vibration end-to-end without opening a game.
+    pub fn send_test_rumble(&self, large_motor: u8, small_motor: u8, duration_ms: u64) {
+        let clamped_ms = duration_ms.clamp(100, 1500);
+        if let Ok(frame) = encode_deck_sync_msg(&PhoneDeckSyncMsg::GamepadRumble {
+            large_motor,
+            small_motor,
+        }) {
+            let _ = self.shared.sync_tx.send(frame);
+        }
+        let tx = self.shared.sync_tx.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(clamped_ms)).await;
+            if let Ok(stop_frame) = encode_deck_sync_msg(&PhoneDeckSyncMsg::GamepadRumble {
+                large_motor: 0,
+                small_motor: 0,
+            }) {
+                let _ = tx.send(stop_frame);
+            }
+        });
     }
 
     pub fn refresh_gamepad_status(&self) {
@@ -1569,6 +1620,19 @@ fn apply_gamepad_state<B: InputBackend + Send + 'static>(
     };
     if !should_apply {
         return;
+    }
+    if let Ok(mut live) = shared.gamepad_live.lock() {
+        *live = LiveGamepadSnapshot {
+            buttons: msg.buttons,
+            left_trigger: msg.left_trigger,
+            right_trigger: msg.right_trigger,
+            left_x: msg.left_x,
+            left_y: msg.left_y,
+            right_x: msg.right_x,
+            right_y: msg.right_y,
+            tilt_active: (msg.flags & touch_deck_protocol::GP_FLAG_TILT_ACTIVE) != 0,
+            seq: msg.seq,
+        };
     }
     if let Ok(mut gp) = shared.gamepad.lock() {
         if is_reliable && state.is_neutral() && msg.seq == 0 {

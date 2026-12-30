@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { BrandMark } from "./BrandMark";
 import { DeckEditor } from "./DeckEditor";
+import { GamepadTester } from "./GamepadTester";
 import {
   THEME_PACKS,
   type ThemeMode,
@@ -75,7 +76,7 @@ interface DesktopStatus {
   devices: PairedDevice[];
 }
 
-type NavTab = "home" | "editor" | "devices" | "settings";
+type NavTab = "home" | "editor" | "gamepad" | "devices" | "settings";
 
 const EMPTY_STATUS: DesktopStatus = {
   running: false,
@@ -462,6 +463,20 @@ export default function App() {
 
           <button
             type="button"
+            className={`nav-btn ${tab === "gamepad" ? "active" : ""}`}
+            onClick={() => setTab("gamepad")}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="2" y="7" width="20" height="10" rx="5" />
+              <path d="M6 12h4M8 10v4" />
+              <circle cx="15.5" cy="11" r=".8" fill="currentColor" />
+              <circle cx="18" cy="13" r=".8" fill="currentColor" />
+            </svg>
+            Gamepad Tester
+          </button>
+
+          <button
+            type="button"
             className={`nav-btn ${tab === "devices" ? "active" : ""}`}
             onClick={() => setTab("devices")}
           >
@@ -659,6 +674,26 @@ export default function App() {
                 />
               </div>
             </div>
+          )}
+
+          {tab === "gamepad" && (
+            <GamepadTester
+              driverName={status.gamepadDriverName}
+              driverStatus={status.gamepadDriverStatus}
+              gamepadActive={status.gamepadActive}
+              clientConnected={status.connected}
+              onRefreshDriver={() =>
+                void invoke<DesktopStatus>("refresh_gamepad_driver")
+                  .then(setStatus)
+                  .catch((e) => setError(String(e)))
+              }
+              onResetGamepad={() =>
+                void invoke<DesktopStatus>("reset_gamepad")
+                  .then(setStatus)
+                  .catch((e) => setError(String(e)))
+              }
+              onError={setError}
+            />
           )}
 
           {tab === "devices" && (

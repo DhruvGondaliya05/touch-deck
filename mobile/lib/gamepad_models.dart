@@ -226,6 +226,7 @@ class GamepadLayoutConfig {
     this.rumbleEnabled = true,
     this.rumbleStrength = 0.85,
     this.stickDeadZone = 0.08,
+    this.showLabels = true,
     this.placements = const {},
   });
 
@@ -238,6 +239,7 @@ class GamepadLayoutConfig {
   final bool rumbleEnabled;
   final double rumbleStrength;
   final double stickDeadZone;
+  final bool showLabels;
   final Map<String, ClusterPlacement> placements;
 
   ClusterPlacement placementFor(GamepadClusterId id) =>
@@ -264,6 +266,7 @@ class GamepadLayoutConfig {
     bool? rumbleEnabled,
     double? rumbleStrength,
     double? stickDeadZone,
+    bool? showLabels,
     Map<String, ClusterPlacement>? placements,
   }) {
     return GamepadLayoutConfig(
@@ -285,6 +288,7 @@ class GamepadLayoutConfig {
       rumbleEnabled: rumbleEnabled ?? this.rumbleEnabled,
       rumbleStrength: (rumbleStrength ?? this.rumbleStrength).clamp(0.1, 1.0),
       stickDeadZone: (stickDeadZone ?? this.stickDeadZone).clamp(0.0, 0.25),
+      showLabels: showLabels ?? this.showLabels,
       placements: placements ?? this.placements,
     );
   }
@@ -299,6 +303,7 @@ class GamepadLayoutConfig {
     'rumbleEnabled': rumbleEnabled,
     'rumbleStrength': rumbleStrength,
     'stickDeadZone': stickDeadZone,
+    'showLabels': showLabels,
     'placements': placements.map((k, v) => MapEntry(k, v.toJson())),
   };
 
@@ -335,6 +340,9 @@ class GamepadLayoutConfig {
           : true,
       rumbleStrength: numOr('rumbleStrength', 0.85).clamp(0.1, 1.0),
       stickDeadZone: numOr('stickDeadZone', 0.08).clamp(0.0, 0.25),
+      showLabels: json['showLabels'] is bool
+          ? json['showLabels'] as bool
+          : true,
       placements: parsed,
     );
   }

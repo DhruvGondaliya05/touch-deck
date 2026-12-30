@@ -29,6 +29,7 @@ pub use mdns::{MDNS_SERVICE_TYPE, MdnsAdvertiser};
 pub use net_info::{candidate_bind_ips, preferred_local_ipv4};
 pub use pairing::{PAIRING_TTL, PairingSession};
 pub use server::{
-    DEFAULT_PORT, LaunchHandler, PairingQrInfo, PendingApproval, ServerMetrics, TouchDeckServer,
+    DEFAULT_PORT, LaunchHandler, LiveGamepadSnapshot, PairingQrInfo, PendingApproval,
+    ServerMetrics, TouchDeckServer,
 };
 pub use trust_store::{PairedDevice, TrustStore};

@@ -502,6 +502,55 @@ fn rotate_blender_token(state: State<'_, AppState>) -> Result<DesktopStatus, Str
     Ok(state.status())
 }
 
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct GamepadLiveDto {
+    buttons: u16,
+    left_trigger: u8,
+    right_trigger: u8,
+    left_x: i16,
+    left_y: i16,
+    right_x: i16,
+    right_y: i16,
+    tilt_active: bool,
+    seq: u32,
+}
+
+#[tauri::command]
+fn get_gamepad_live(state: State<'_, AppState>) -> GamepadLiveDto {
+    if let Ok(guard) = state.server.lock()
+        && let Some(srv) = guard.as_ref()
+    {
+        let s = srv.gamepad_live_snapshot();
+        return GamepadLiveDto {
+            buttons: s.buttons,
+            left_trigger: s.left_trigger,
+            right_trigger: s.right_trigger,
+            left_x: s.left_x,
+            left_y: s.left_y,
+            right_x: s.right_x,
+            right_y: s.right_y,
+            tilt_active: s.tilt_active,
+            seq: s.seq,
+        };
+    }
+    GamepadLiveDto::default()
+}
+
+#[tauri::command]
+fn test_gamepad_rumble(state: State<'_, AppState>) -> Result<(), String> {
+    let guard = state
+        .server
+        .lock()
+        .map_err(|_| "Server lock poisoned".to_string())?;
+    let srv = guard
+        .as_ref()
+        .ok_or_else(|| "Start the server first.".to_string())?;
+    let _rt = state.runtime.enter();
+    srv.send_test_rumble(210, 120, 600);
+    Ok(())
+}
+
 #[tauri::command]
 fn reset_gamepad(state: State<'_, AppState>) -> DesktopStatus {
     if let Ok(guard) = state.server.lock()
@@ -636,6 +685,8 @@ pub fn run() {
             open_blender_addon_folder,
             reset_gamepad,
             refresh_gamepad_driver,
+            get_gamepad_live,
+            test_gamepad_rumble,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Touch Deck desktop application");

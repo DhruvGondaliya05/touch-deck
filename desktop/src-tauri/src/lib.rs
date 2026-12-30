@@ -625,7 +625,47 @@ fn open_blender_addon_folder(app: tauri::AppHandle) -> Result<String, String> {
     Ok(found.display().to_string())
 }
 
+use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow,
+};
+use windows::core::w;
+
+struct SingleInstanceGuard(HANDLE);
+impl Drop for SingleInstanceGuard {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+/// Ensure only one Touch Deck PC window/tray instance runs at a time so port
+/// 47830 (allowed in Windows Firewall) and the global hotkey stay conflict-free.
+fn acquire_single_instance() -> Option<SingleInstanceGuard> {
+    unsafe {
+        let handle = CreateMutexW(None, false, w!("Local\\TouchDeckDesktopSingleInstance")).ok()?;
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            if let Ok(hwnd) = FindWindowW(None, w!("Touch Deck")) {
+                let _ = ShowWindow(hwnd, SW_SHOW);
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+                let _ = SetForegroundWindow(hwnd);
+            }
+            let _ = CloseHandle(handle);
+            return None;
+        }
+        Some(SingleInstanceGuard(handle))
+    }
+}
+
 pub fn run() {
+    let Some(_instance_guard) = acquire_single_instance() else {
+        return;
+    };
+
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -707,7 +747,7 @@ pub fn run() {
                 .items(&[&show_item, &pause_item, &quit_item])
                 .build()?;
             let mut tray = TrayIconBuilder::new()
-                .tooltip("Touch Deck v1.0.0")
+                .tooltip("Touch Deck v1.0.1")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app_handle, ev| match ev.id().as_ref() {

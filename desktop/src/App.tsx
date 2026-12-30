@@ -513,7 +513,7 @@ export default function App() {
             </span>
           </button>
           <p className="limit-note">
-            v1.0.0 · Normal-permission mode: cannot control admin windows, UAC prompts, or the lock screen.
+            v1.0.1 · Normal-permission mode: cannot control admin windows, UAC prompts, or the lock screen.
           </p>
         </div>
       </aside>
@@ -554,6 +554,11 @@ export default function App() {
         ) : (
         <main className="content">
           {error && <div className="alert-banner" style={{ marginBottom: 18 }}>{error}</div>}
+          {status.running && status.bindAddr && !status.bindAddr.endsWith(":47830") && (
+            <div className="alert-banner" style={{ marginBottom: 18 }}>
+              Port 47830 was busy, so Touch Deck fell back to <span className="mono">{status.bindAddr}</span>. Windows Firewall only allows UDP port 47830 — quit any extra Touch Deck copy in the system tray and restart Touch Deck.
+            </div>
+          )}
           {status.hotkeyError && <div className="alert-banner" style={{ marginBottom: 18 }}>{status.hotkeyError}</div>}
           {status.launchError && <div className="alert-banner" style={{ marginBottom: 18 }}>{status.launchError}</div>}
 

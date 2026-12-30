@@ -126,20 +126,50 @@ pub fn run_pc_connection_doctor(ctx: &DoctorContext) -> ConnectionDoctorReport {
     // 1. Server status
     if ctx.server_running {
         let on_loopback = bound_ip.map(|ip| ip.is_loopback()).unwrap_or(false);
+        let bound_port: Option<u16> = ctx
+            .bind_addr
+            .rsplit(':')
+            .next()
+            .and_then(|s| s.parse::<u16>().ok());
+        let wrong_port = bound_port
+            .map(|p| p != crate::server::DEFAULT_PORT)
+            .unwrap_or(false);
+        let (status, detail, fix) = if on_loopback {
+            (
+                DoctorStatus::Warn,
+                format!("Listening on {} (UDP, protocol v{PROTOCOL_VERSION}).", ctx.bind_addr),
+                "Server is bound to 127.0.0.1 (this PC only). In Settings, select your Wi-Fi IP address and restart the server.".into(),
+            )
+        } else if wrong_port {
+            (
+                DoctorStatus::Fail,
+                format!(
+                    "Listening on {} instead of default UDP port {} (protocol v{PROTOCOL_VERSION}).",
+                    ctx.bind_addr,
+                    crate::server::DEFAULT_PORT
+                ),
+                format!(
+                    "Windows Firewall only allows UDP port {}. Another Touch Deck copy (in the system tray) or app is holding port {}. Quit any extra Touch Deck icons in the tray, then restart Touch Deck.",
+                    crate::server::DEFAULT_PORT,
+                    crate::server::DEFAULT_PORT
+                ),
+            )
+        } else {
+            (
+                DoctorStatus::Ok,
+                format!(
+                    "Listening on {} (UDP, protocol v{PROTOCOL_VERSION}).",
+                    ctx.bind_addr
+                ),
+                String::new(),
+            )
+        };
         checks.push(DoctorCheck {
             id: "server".into(),
             title: "Touch Deck PC server".into(),
-            status: if on_loopback {
-                DoctorStatus::Warn
-            } else {
-                DoctorStatus::Ok
-            },
-            detail: format!("Listening on {} (UDP, protocol v{PROTOCOL_VERSION}).", ctx.bind_addr),
-            fix: if on_loopback {
-                "Server is bound to 127.0.0.1 (this PC only). In Settings, select your Wi-Fi IP address and restart the server.".into()
-            } else {
-                String::new()
-            },
+            status,
+            detail,
+            fix,
         });
     } else {
         checks.push(DoctorCheck {
@@ -386,5 +416,23 @@ noise line
             Ipv4Addr::new(192, 168, 1, 10),
             Ipv4Addr::new(192, 168, 29, 150)
         ));
+    }
+
+    #[test]
+    fn flags_non_default_port_blocked_by_firewall() {
+        let report = run_pc_connection_doctor(&DoctorContext {
+            server_running: true,
+            bind_addr: "192.168.29.150:62729".into(),
+            client_connected: false,
+            mdns_active: true,
+            mdns_error: None,
+            hotkey_registered: false,
+            blender_connected: false,
+            blender_port: 47831,
+            gamepad_driver_status: "standby".into(),
+        });
+        let server = report.checks.iter().find(|c| c.id == "server").unwrap();
+        assert_eq!(server.status, DoctorStatus::Fail);
+        assert!(server.fix.contains("47830"));
     }
 }

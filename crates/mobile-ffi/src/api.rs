@@ -7,7 +7,7 @@ use touch_deck_net::{
     TouchDeckClient, deserialize_identity_blob, generate_identity, serialize_identity_blob,
 };
 use touch_deck_protocol::{
-    BlenderCmd, BlenderNavKind, MediaAction, MouseBtn, TriggerPhase, VirtualKey,
+    BlenderCmd, BlenderNavKind, GamepadStateMsg, MediaAction, MouseBtn, TriggerPhase, VirtualKey,
 };
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
@@ -69,6 +69,12 @@ pub struct DeckSyncSnapshot {
 pub struct BlenderStateSnapshot {
     pub version: u64,
     pub state_json: Option<String>,
+}
+
+pub struct GamepadRumbleSnapshot {
+    pub version: u64,
+    pub large_motor: u8,
+    pub small_motor: u8,
 }
 
 /// Generate a fresh persistent phone TLS identity blob (encrypted on Android
@@ -340,6 +346,88 @@ pub fn get_blender_state() -> BlenderStateSnapshot {
     BlenderStateSnapshot {
         version: 0,
         state_json: None,
+    }
+}
+
+/// Send a loss-tolerant full Xbox 360 gamepad state datagram.
+#[allow(clippy::too_many_arguments)]
+#[flutter_rust_bridge::frb(sync)]
+pub fn send_gamepad_state(
+    seq: u32,
+    buttons: u16,
+    left_trigger: u8,
+    right_trigger: u8,
+    left_x: i16,
+    left_y: i16,
+    right_x: i16,
+    right_y: i16,
+    flags: u8,
+) {
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            client.send_gamepad_state(GamepadStateMsg {
+                seq,
+                buttons,
+                left_trigger,
+                right_trigger,
+                left_x,
+                left_y,
+                right_x,
+                right_y,
+                flags,
+            });
+        }
+    }
+}
+
+/// Send a reliable Xbox 360 gamepad state (button release or neutral reset).
+#[allow(clippy::too_many_arguments)]
+#[flutter_rust_bridge::frb(sync)]
+pub fn send_gamepad_state_reliable(
+    seq: u32,
+    buttons: u16,
+    left_trigger: u8,
+    right_trigger: u8,
+    left_x: i16,
+    left_y: i16,
+    right_x: i16,
+    right_y: i16,
+    flags: u8,
+) {
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            client.send_gamepad_state_reliable(GamepadStateMsg {
+                seq,
+                buttons,
+                left_trigger,
+                right_trigger,
+                left_x,
+                left_y,
+                right_x,
+                right_y,
+                flags,
+            });
+        }
+    }
+}
+
+/// Poll the latest game vibration (rumble) update pushed over Stream C.
+#[flutter_rust_bridge::frb(sync)]
+pub fn get_gamepad_rumble() -> GamepadRumbleSnapshot {
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            let r = client.gamepad_rumble();
+            return GamepadRumbleSnapshot {
+                version: r.version,
+                large_motor: r.large_motor,
+                small_motor: r.small_motor,
+            };
+        }
+    }
+    GamepadRumbleSnapshot {
+        version: 0,
+        large_motor: 0,
+        small_motor: 0,
     }
 }
 

@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 22762754;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1633990779;
 
 // Section: executor
 
@@ -197,6 +197,35 @@ fn wire__crate__api__get_deck_sync_state_impl(
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(crate::api::get_deck_sync_state())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__get_gamepad_rumble_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "get_gamepad_rumble",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::get_gamepad_rumble())?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -405,6 +434,106 @@ fn wire__crate__api__send_deck_trigger_impl(
                         api_control_id,
                         api_phase,
                         api_value,
+                    );
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__send_gamepad_state_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "send_gamepad_state",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_seq = <u32>::sse_decode(&mut deserializer);
+            let api_buttons = <u16>::sse_decode(&mut deserializer);
+            let api_left_trigger = <u8>::sse_decode(&mut deserializer);
+            let api_right_trigger = <u8>::sse_decode(&mut deserializer);
+            let api_left_x = <i16>::sse_decode(&mut deserializer);
+            let api_left_y = <i16>::sse_decode(&mut deserializer);
+            let api_right_x = <i16>::sse_decode(&mut deserializer);
+            let api_right_y = <i16>::sse_decode(&mut deserializer);
+            let api_flags = <u8>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>({
+                    crate::api::send_gamepad_state(
+                        api_seq,
+                        api_buttons,
+                        api_left_trigger,
+                        api_right_trigger,
+                        api_left_x,
+                        api_left_y,
+                        api_right_x,
+                        api_right_y,
+                        api_flags,
+                    );
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__send_gamepad_state_reliable_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "send_gamepad_state_reliable",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_seq = <u32>::sse_decode(&mut deserializer);
+            let api_buttons = <u16>::sse_decode(&mut deserializer);
+            let api_left_trigger = <u8>::sse_decode(&mut deserializer);
+            let api_right_trigger = <u8>::sse_decode(&mut deserializer);
+            let api_left_x = <i16>::sse_decode(&mut deserializer);
+            let api_left_y = <i16>::sse_decode(&mut deserializer);
+            let api_right_x = <i16>::sse_decode(&mut deserializer);
+            let api_right_y = <i16>::sse_decode(&mut deserializer);
+            let api_flags = <u8>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>({
+                    crate::api::send_gamepad_state_reliable(
+                        api_seq,
+                        api_buttons,
+                        api_left_trigger,
+                        api_right_trigger,
+                        api_left_x,
+                        api_left_y,
+                        api_right_x,
+                        api_right_y,
+                        api_flags,
                     );
                 })?;
                 std::result::Result::Ok(output_ok)
@@ -760,6 +889,20 @@ impl SseDecode for crate::api::DeckSyncSnapshot {
     }
 }
 
+impl SseDecode for crate::api::GamepadRumbleSnapshot {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_version = <u64>::sse_decode(deserializer);
+        let mut var_largeMotor = <u8>::sse_decode(deserializer);
+        let mut var_smallMotor = <u8>::sse_decode(deserializer);
+        return crate::api::GamepadRumbleSnapshot {
+            version: var_version,
+            large_motor: var_largeMotor,
+            small_motor: var_smallMotor,
+        };
+    }
+}
+
 impl SseDecode for i16 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -864,6 +1007,13 @@ impl SseDecode for crate::api::SessionInfo {
     }
 }
 
+impl SseDecode for u16 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_u16::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for u32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -900,7 +1050,7 @@ fn pde_ffi_dispatcher_primary_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         1 => wire__crate__api__connect_paired_impl(port, ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__pair_from_qr_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__pair_from_qr_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -917,20 +1067,23 @@ fn pde_ffi_dispatcher_sync_impl(
         3 => wire__crate__api__generate_phone_identity_impl(ptr, rust_vec_len, data_len),
         4 => wire__crate__api__get_blender_state_impl(ptr, rust_vec_len, data_len),
         5 => wire__crate__api__get_deck_sync_state_impl(ptr, rust_vec_len, data_len),
-        6 => wire__crate__api__get_metrics_impl(ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__get_pairing_sas_code_impl(ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__send_blender_command_impl(ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__send_blender_nav_impl(ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__send_deck_trigger_impl(ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__send_key_event_impl(ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__send_media_key_impl(ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__send_mouse_button_impl(ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__send_pointer_end_impl(ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__send_pointer_move_impl(ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__send_scroll_end_impl(ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__send_scroll_move_impl(ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__send_unicode_text_impl(ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__send_zoom_step_impl(ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__get_gamepad_rumble_impl(ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__get_metrics_impl(ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__get_pairing_sas_code_impl(ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__send_blender_command_impl(ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__send_blender_nav_impl(ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__send_deck_trigger_impl(ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__send_gamepad_state_impl(ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__send_gamepad_state_reliable_impl(ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__send_key_event_impl(ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__send_media_key_impl(ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__send_mouse_button_impl(ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__send_pointer_end_impl(ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__send_pointer_move_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__send_scroll_end_impl(ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__send_scroll_move_impl(ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__send_unicode_text_impl(ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__send_zoom_step_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -975,6 +1128,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::DeckSyncSnapshot>
     for crate::api::DeckSyncSnapshot
 {
     fn into_into_dart(self) -> crate::api::DeckSyncSnapshot {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::GamepadRumbleSnapshot {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.version.into_into_dart().into_dart(),
+            self.large_motor.into_into_dart().into_dart(),
+            self.small_motor.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::GamepadRumbleSnapshot
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::GamepadRumbleSnapshot>
+    for crate::api::GamepadRumbleSnapshot
+{
+    fn into_into_dart(self) -> crate::api::GamepadRumbleSnapshot {
         self
     }
 }
@@ -1073,6 +1248,15 @@ impl SseEncode for crate::api::DeckSyncSnapshot {
     }
 }
 
+impl SseEncode for crate::api::GamepadRumbleSnapshot {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u64>::sse_encode(self.version, serializer);
+        <u8>::sse_encode(self.large_motor, serializer);
+        <u8>::sse_encode(self.small_motor, serializer);
+    }
+}
+
 impl SseEncode for i16 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1147,6 +1331,13 @@ impl SseEncode for crate::api::SessionInfo {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.fp_short, serializer);
         <String>::sse_encode(self.server_addr, serializer);
+    }
+}
+
+impl SseEncode for u16 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_u16::<NativeEndian>(self).unwrap();
     }
 }
 

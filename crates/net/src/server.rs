@@ -23,14 +23,17 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, broadcast, oneshot};
-use touch_deck_input::{InputBackend, InputKey, InputMediaKey, InputMouseButton};
+use touch_deck_input::{
+    GamepadBackend, GamepadDriverStatus, GamepadState, InputBackend, InputKey, InputMediaKey,
+    InputMouseButton, NoopGamepadBackend, RumbleState,
+};
 use touch_deck_protocol::{
     BlenderNavKind, BlenderStateInfo, CERT_FP_LEN, ControlFrame, DatagramFrame, DeckAction,
-    DeckBundle, DeckTriggerMsg, DialStepMode, EventFrame, HEADER_LEN, LaunchTarget,
-    MAX_CONTROL_FRAME_LEN, MAX_DATAGRAM_LEN, MediaAction, MouseBtn, PROTOCOL_VERSION, PairReply,
-    PairStatus, PhoneDeckSyncMsg, PointerMove, PointerTracker, PongMsg, QrPayload, ReconnectReply,
-    ReconnectStatus, RollingWindow, SummaryStats, TrackerUpdate, TriggerPhase, VirtualKey,
-    decode_control_frame, decode_datagram, decode_event_frame, encode_deck_sync_msg,
+    DeckBundle, DeckTriggerMsg, DialStepMode, EventFrame, GamepadStateMsg, HEADER_LEN,
+    LaunchTarget, MAX_CONTROL_FRAME_LEN, MAX_DATAGRAM_LEN, MediaAction, MouseBtn, PROTOCOL_VERSION,
+    PairReply, PairStatus, PhoneDeckSyncMsg, PointerMove, PointerTracker, PongMsg, QrPayload,
+    ReconnectReply, ReconnectStatus, RollingWindow, SummaryStats, TrackerUpdate, TriggerPhase,
+    VirtualKey, decode_control_frame, decode_datagram, decode_event_frame, encode_deck_sync_msg,
     encode_pair_reply, encode_pong, encode_reconnect_reply, hex_encode, parse_raw_version,
     to_phone_bundle,
 };
@@ -79,6 +82,10 @@ pub struct ServerMetrics {
     pub auth_failures: u64,
     pub rate_limited_count: u64,
     pub release_all_calls: u64,
+    pub gamepad_driver_name: String,
+    pub gamepad_driver_status: String,
+    pub gamepad_active: bool,
+    pub gamepad_error: Option<String>,
     pub recv_to_input: SummaryStats,
 }
 
@@ -116,6 +123,8 @@ struct SharedState<B: InputBackend + Send + 'static> {
     blender_zoom_tracker: Mutex<PointerTracker>,
     blender_xform_tracker: Mutex<PointerTracker>,
     blender_bridge: Mutex<Option<Arc<BlenderBridge>>>,
+    gamepad: Mutex<Box<dyn GamepadBackend>>,
+    gamepad_seq: Mutex<Option<u32>>,
     input_stats: Mutex<RollingWindow<256>>,
     telemetry: Mutex<ServerMetrics>,
 }
@@ -128,6 +137,18 @@ impl<B: InputBackend + Send + 'static> SharedState<B> {
     fn release_all_now(&self) {
         if let Ok(mut backend) = self.backend.lock() {
             backend.release_all();
+        }
+        if let Ok(mut gp) = self.gamepad.lock() {
+            gp.reset();
+        }
+        if let Ok(mut seq) = self.gamepad_seq.lock() {
+            *seq = None;
+        }
+        if let Ok(frame) = encode_deck_sync_msg(&PhoneDeckSyncMsg::GamepadRumble {
+            large_motor: 0,
+            small_motor: 0,
+        }) {
+            let _ = self.sync_tx.send(frame);
         }
         if let Ok(mut tel) = self.telemetry.lock() {
             tel.release_all_calls += 1;
@@ -268,6 +289,8 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
             blender_zoom_tracker: Mutex::new(PointerTracker::new()),
             blender_xform_tracker: Mutex::new(PointerTracker::new()),
             blender_bridge: Mutex::new(None),
+            gamepad: Mutex::new(Box::new(NoopGamepadBackend)),
+            gamepad_seq: Mutex::new(None),
             input_stats: Mutex::new(RollingWindow::new()),
             telemetry: Mutex::new(metrics),
         });
@@ -434,6 +457,37 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
         }
     }
 
+    pub fn attach_gamepad_backend(&self, backend: Box<dyn GamepadBackend>) {
+        if let Ok(mut g) = self.shared.gamepad.lock() {
+            g.reset();
+            *g = backend;
+        }
+        if let Ok(mut seq) = self.shared.gamepad_seq.lock() {
+            *seq = None;
+        }
+    }
+
+    pub fn reset_gamepad(&self) {
+        if let Ok(mut g) = self.shared.gamepad.lock() {
+            g.reset();
+        }
+        if let Ok(mut seq) = self.shared.gamepad_seq.lock() {
+            *seq = None;
+        }
+        if let Ok(frame) = encode_deck_sync_msg(&PhoneDeckSyncMsg::GamepadRumble {
+            large_motor: 0,
+            small_motor: 0,
+        }) {
+            let _ = self.shared.sync_tx.send(frame);
+        }
+    }
+
+    pub fn refresh_gamepad_status(&self) {
+        if let Ok(mut g) = self.shared.gamepad.lock() {
+            let _ = g.refresh_status();
+        }
+    }
+
     pub fn push_blender_state(&self, state: BlenderStateInfo) {
         if let Ok(frame) = encode_deck_sync_msg(&PhoneDeckSyncMsg::BlenderState { state }) {
             let _ = self.shared.sync_tx.send(frame);
@@ -596,6 +650,13 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
             .lock()
             .ok()
             .and_then(|g| g.as_ref().map(|s| s.info.clone()));
+        if let Ok(gp) = self.shared.gamepad.lock() {
+            let st: GamepadDriverStatus = gp.status();
+            snap.gamepad_driver_name = gp.driver_name().to_string();
+            snap.gamepad_driver_status = st.as_code().to_string();
+            snap.gamepad_active = gp.is_active();
+            snap.gamepad_error = st.error_message().map(|s| s.to_string());
+        }
         snap.paused = self.is_paused();
         snap
     }
@@ -1247,6 +1308,9 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
                             br.send_cmd(cmd);
                         }
                     }
+                    Ok(EventFrame::GamepadStateReliable(gp_msg)) => {
+                        apply_gamepad_state(&ev_shared, gp_msg, true);
+                    }
                     Ok(EventFrame::Bye) => break,
                     Err(_) => {
                         if let Ok(mut tel) = ev_shared.telemetry.lock() {
@@ -1333,6 +1397,9 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
                         br.send_nav_delta(nav.kind, dx, dy);
                     }
                 }
+                DatagramFrame::GamepadState(gp_msg) => {
+                    apply_gamepad_state(&dg_shared, gp_msg, false);
+                }
             }
             if count & 0x0F == 0
                 && let Ok(mut tel) = dg_shared.telemetry.lock()
@@ -1392,6 +1459,46 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
         }
     });
 
+    // Rumble feedback task: polls game vibration updates and pushes changes over Stream C.
+    let rumble_shared = Arc::clone(&shared);
+    let rumble_task = tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_millis(40));
+        let mut last_sent = RumbleState::default();
+        loop {
+            tick.tick().await;
+            let next = if rumble_shared.paused.load(Ordering::Relaxed) {
+                if last_sent != RumbleState::default() {
+                    Some(RumbleState::default())
+                } else {
+                    None
+                }
+            } else if let Ok(mut gp) = rumble_shared.gamepad.lock() {
+                if !gp.is_active() {
+                    if last_sent != RumbleState::default() {
+                        Some(RumbleState::default())
+                    } else {
+                        None
+                    }
+                } else {
+                    gp.poll_rumble()
+                }
+            } else {
+                None
+            };
+            if let Some(r) = next
+                && r != last_sent
+            {
+                last_sent = r;
+                if let Ok(frame) = encode_deck_sync_msg(&PhoneDeckSyncMsg::GamepadRumble {
+                    large_motor: r.large_motor,
+                    small_motor: r.small_motor,
+                }) {
+                    let _ = rumble_shared.sync_tx.send(frame);
+                }
+            }
+        }
+    });
+
     // Heartbeat watchdog + manual disconnect / revoke / stop listener.
     let mut tick = tokio::time::interval(WATCHDOG_INTERVAL);
     loop {
@@ -1416,7 +1523,60 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
     ev_task.abort();
     dg_task.abort();
     sync_task.abort();
+    rumble_task.abort();
     cleanup_client(&shared);
+}
+
+fn apply_gamepad_state<B: InputBackend + Send + 'static>(
+    shared: &Arc<SharedState<B>>,
+    msg: GamepadStateMsg,
+    is_reliable: bool,
+) {
+    if shared.paused.load(Ordering::Relaxed) {
+        return;
+    }
+    let state = GamepadState {
+        buttons: msg.buttons,
+        left_trigger: msg.left_trigger,
+        right_trigger: msg.right_trigger,
+        left_x: msg.left_x,
+        left_y: msg.left_y,
+        right_x: msg.right_x,
+        right_y: msg.right_y,
+    };
+    let should_apply = {
+        let Ok(mut last_guard) = shared.gamepad_seq.lock() else {
+            return;
+        };
+        if is_reliable && state.is_neutral() && msg.seq == 0 {
+            *last_guard = None;
+            true
+        } else if let Some(last) = *last_guard {
+            let diff = msg.seq.wrapping_sub(last);
+            if diff == 0 || diff >= 0x8000_0000 {
+                if let Ok(mut tel) = shared.telemetry.lock() {
+                    tel.ignored_stale += 1;
+                }
+                false
+            } else {
+                *last_guard = Some(msg.seq);
+                true
+            }
+        } else {
+            *last_guard = Some(msg.seq);
+            true
+        }
+    };
+    if !should_apply {
+        return;
+    }
+    if let Ok(mut gp) = shared.gamepad.lock() {
+        if is_reliable && state.is_neutral() && msg.seq == 0 {
+            gp.reset();
+        } else {
+            gp.set_state(state);
+        }
+    }
 }
 
 fn cleanup_client<B: InputBackend + Send + 'static>(shared: &Arc<SharedState<B>>) {

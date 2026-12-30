@@ -14,7 +14,8 @@ pub mod trust_store;
 
 pub use blender_bridge::{BlenderBridge, DEFAULT_BLENDER_BRIDGE_PORT};
 pub use client::{
-    BlenderClientState, ClientMetrics, DeckSyncClientState, PairedPcInfo, TouchDeckClient,
+    BlenderClientState, ClientMetrics, DeckSyncClientState, GamepadRumbleClientState, PairedPcInfo,
+    TouchDeckClient,
 };
 pub use deck_store::{DeckApprovalSummary, DeckStore, ImportDecksResult, starter_deck_bundle};
 #[cfg(not(target_os = "android"))]

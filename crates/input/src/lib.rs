@@ -5,6 +5,18 @@
 
 use std::collections::HashSet;
 
+pub mod gamepad;
+pub use gamepad::{
+    FakeGamepadBackend, GamepadBackend, GamepadDriverStatus, GamepadState, NoopGamepadBackend,
+    RumbleState, create_default_gamepad_backend, gp_btn,
+};
+
+#[cfg(all(windows, feature = "vigem"))]
+mod vigem_backend;
+
+#[cfg(all(windows, feature = "vigem"))]
+pub use vigem_backend::VigemGamepadBackend;
+
 #[cfg(windows)]
 mod windows_backend;
 

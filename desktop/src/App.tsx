@@ -68,6 +68,10 @@ interface DesktopStatus {
   blenderWorkspace: string;
   blenderPort: number;
   blenderAuthFailures: number;
+  gamepadDriverName: string;
+  gamepadDriverStatus: string;
+  gamepadActive: boolean;
+  gamepadError: string | null;
   devices: PairedDevice[];
 }
 
@@ -110,6 +114,10 @@ const EMPTY_STATUS: DesktopStatus = {
   blenderWorkspace: "",
   blenderPort: 47831,
   blenderAuthFailures: 0,
+  gamepadDriverName: "ViGEmBus v1.22 (Xbox 360)",
+  gamepadDriverStatus: "missing",
+  gamepadActive: false,
+  gamepadError: null,
   devices: [],
 };
 
@@ -786,9 +794,86 @@ export default function App() {
               </section>
 
               <section className="panel">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                  <div>
+                    <h2 className="section-title" style={{ fontSize: 17 }}>Virtual Gamepad (Xbox 360)</h2>
+                    <p className="section-sub">
+                      {status.gamepadDriverStatus === "ready"
+                        ? "Virtual Xbox 360 controller connected and active."
+                        : status.gamepadDriverStatus === "standby"
+                        ? `${status.gamepadDriverName || "ViGEmBus v1.22"} ready — spawns automatically when Gamepad opens on your phone.`
+                        : status.gamepadDriverStatus === "missing"
+                        ? "ViGEmBus v1.22.0 driver is not installed on this PC yet."
+                        : status.gamepadError || "Virtual gamepad adapter is unavailable."}
+                    </p>
+                  </div>
+                  <span className="pill">
+                    <span
+                      className={`dot ${
+                        status.gamepadDriverStatus === "ready" || status.gamepadDriverStatus === "standby"
+                          ? "dot-ok"
+                          : status.gamepadDriverStatus === "missing"
+                          ? "dot-warn"
+                          : "dot-danger"
+                      }`}
+                    />
+                    <span className="mono">
+                      {status.gamepadDriverStatus === "ready"
+                        ? "Active"
+                        : status.gamepadDriverStatus === "standby"
+                        ? "Ready"
+                        : status.gamepadDriverStatus === "missing"
+                        ? "Driver missing"
+                        : "Check"}
+                    </span>
+                  </span>
+                </div>
+                <p style={{ margin: 0, fontSize: 12.5, color: "var(--td-muted)" }}>
+                  {status.gamepadDriverStatus === "missing" ? (
+                    <>
+                      Install the Microsoft-signed <strong>ViGEmBus v1.22.0</strong> driver (
+                      <span className="mono">github.com/nefarius/ViGEmBus/releases/tag/v1.22.0</span>), then click{" "}
+                      <strong>Check driver</strong>. Note: ViGEmBus is archived (trademark rename) but remains Microsoft-signed for Windows 11.
+                    </>
+                  ) : (
+                    <>
+                      Works with XInput/Steam/standalone games like <strong>The Last of Us Part I</strong> and{" "}
+                      <strong>The Forest</strong>. Sticks and triggers reset to neutral on pause or disconnect.
+                    </>
+                  )}
+                </p>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <button
+                    className="btn btn-outline btn-sm"
+                    type="button"
+                    onClick={() =>
+                      void invoke<DesktopStatus>("refresh_gamepad_driver")
+                        .then(setStatus)
+                        .catch((e) => setError(String(e)))
+                    }
+                  >
+                    Check driver
+                  </button>
+                  <button
+                    className="btn btn-outline btn-sm"
+                    type="button"
+                    onClick={() =>
+                      void invoke<DesktopStatus>("reset_gamepad")
+                        .then(setStatus)
+                        .catch((e) => setError(String(e)))
+                    }
+                    disabled={!status.gamepadActive}
+                  >
+                    Reset virtual controller
+                  </button>
+                </div>
+              </section>
+
+              <section className="panel">
                 <h2 className="section-title" style={{ fontSize: 17 }}>Known limits</h2>
                 <ul className="limits-list">
                   <li>Cannot control administrator windows, the UAC prompt, or the Windows lock screen from a normal-permission app.</li>
+                  <li>Some competitive multiplayer games with anti-cheat systems reject virtual controllers. Touch Deck never bypasses anti-cheat checks.</li>
                   <li>Windows Firewall blocks local connections on “Public” Wi-Fi unless Touch Deck UDP port 47830 is allowed on your local subnet.</li>
                   <li>Guest and college Wi-Fi networks sometimes block phones and PCs from talking directly (a phone hotspot works as a fallback).</li>
                   <li>Typed text and pressed keys are never logged or sent to any server.</li>

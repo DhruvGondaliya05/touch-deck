@@ -93,7 +93,37 @@ pub enum MsgTag {
     DeckTrigger = 20,
     BlenderNav = 21,
     BlenderCommand = 22,
+    GamepadState = 23,
+    GamepadStateReliable = 24,
 }
+
+/// Fixed size of a `GamepadState` / `GamepadStateReliable` frame (full current state).
+pub const GAMEPAD_STATE_LEN: usize = HEADER_LEN + 4 + 2 + 1 + 1 + 2 + 2 + 2 + 2 + 1; // 22
+
+/// Standard Xbox 360 (XInput) button bitmask constants.
+pub const GP_BTN_DPAD_UP: u16 = 0x0001;
+pub const GP_BTN_DPAD_DOWN: u16 = 0x0002;
+pub const GP_BTN_DPAD_LEFT: u16 = 0x0004;
+pub const GP_BTN_DPAD_RIGHT: u16 = 0x0008;
+pub const GP_BTN_START: u16 = 0x0010;
+pub const GP_BTN_BACK: u16 = 0x0020;
+pub const GP_BTN_LEFT_THUMB: u16 = 0x0040;
+pub const GP_BTN_RIGHT_THUMB: u16 = 0x0080;
+pub const GP_BTN_LEFT_SHOULDER: u16 = 0x0100;
+pub const GP_BTN_RIGHT_SHOULDER: u16 = 0x0200;
+pub const GP_BTN_GUIDE: u16 = 0x0400;
+pub const GP_BTN_A: u16 = 0x1000;
+pub const GP_BTN_B: u16 = 0x2000;
+pub const GP_BTN_X: u16 = 0x4000;
+pub const GP_BTN_Y: u16 = 0x8000;
+
+/// Bitmask of all valid Xbox 360 button bits (`0x0800` is unused in XInput).
+pub const GP_BTN_VALID_MASK: u16 = 0xF7FF;
+
+/// Flag indicating Android tilt steering is actively driving the left stick.
+pub const GP_FLAG_TILT_ACTIVE: u8 = 0x01;
+/// Valid flags mask for `GamepadStateMsg`.
+pub const GP_VALID_FLAGS_MASK: u8 = 0x01;
 
 /// Fixed size of a `BlenderNav` loss-tolerant running-total datagram.
 pub const BLENDER_NAV_LEN: usize = HEADER_LEN + 1 + 4 + 4 + 4 + 4; // 22
@@ -202,6 +232,38 @@ pub struct BlenderCmdMsg {
     pub cmd: BlenderCmd,
     pub arg_i16: i16,
     pub arg_u8: u8,
+}
+
+/// Full current Xbox 360 controller state (sent as loss-tolerant datagram or
+/// reliably on button release / neutral reset so nothing ever stays stuck).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GamepadStateMsg {
+    pub seq: u32,
+    pub buttons: u16,
+    pub left_trigger: u8,
+    pub right_trigger: u8,
+    pub left_x: i16,
+    pub left_y: i16,
+    pub right_x: i16,
+    pub right_y: i16,
+    pub flags: u8,
+}
+
+impl GamepadStateMsg {
+    /// Returns a completely neutral (zeroed) controller state keeping `seq`.
+    pub const fn neutral(seq: u32) -> Self {
+        Self {
+            seq,
+            buttons: 0,
+            left_trigger: 0,
+            right_trigger: 0,
+            left_x: 0,
+            left_y: 0,
+            right_x: 0,
+            right_y: 0,
+            flags: 0,
+        }
+    }
 }
 
 /// Phase reported by the phone when triggering a PC-defined deck control.
@@ -635,12 +697,13 @@ pub enum ControlFrame {
     Bye,
 }
 
-/// Decoded datagram (loss-tolerant pointer, scroll, or Blender nav running total).
+/// Decoded datagram (loss-tolerant pointer, scroll, Blender nav, or gamepad state).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DatagramFrame {
     PointerMove(PointerMove),
     ScrollMove(PointerMove),
     BlenderNav(BlenderNavMsg),
+    GamepadState(GamepadStateMsg),
 }
 
 /// Reliable key press/release event.
@@ -671,6 +734,7 @@ pub enum EventFrame {
     ZoomStep(i16),
     DeckTrigger(DeckTriggerMsg),
     BlenderCommand(BlenderCmdMsg),
+    GamepadStateReliable(GamepadStateMsg),
     Bye,
 }
 
@@ -779,6 +843,11 @@ pub fn decode_datagram(bytes: &[u8]) -> Result<DatagramFrame, ProtocolError> {
             total_b: read_i32_le(bytes, 18),
         }));
     }
+    if tag == MsgTag::GamepadState as u8 {
+        return Ok(DatagramFrame::GamepadState(decode_gamepad_state_body(
+            bytes,
+        )?));
+    }
     if bytes.len() != POINTER_MOVE_LEN {
         return Err(ProtocolError::UnexpectedLength);
     }
@@ -818,6 +887,53 @@ pub fn encode_blender_cmd(msg: BlenderCmdMsg) -> [u8; BLENDER_CMD_LEN] {
     buf[6..8].copy_from_slice(&msg.arg_i16.to_le_bytes());
     buf[8] = msg.arg_u8;
     buf
+}
+
+#[inline]
+pub fn encode_gamepad_state(msg: GamepadStateMsg, reliable: bool) -> [u8; GAMEPAD_STATE_LEN] {
+    let mut buf = [0u8; GAMEPAD_STATE_LEN];
+    let tag = if reliable {
+        MsgTag::GamepadStateReliable
+    } else {
+        MsgTag::GamepadState
+    };
+    write_header(&mut buf, tag);
+    buf[5..9].copy_from_slice(&msg.seq.to_le_bytes());
+    buf[9..11].copy_from_slice(&(msg.buttons & GP_BTN_VALID_MASK).to_le_bytes());
+    buf[11] = msg.left_trigger;
+    buf[12] = msg.right_trigger;
+    buf[13..15].copy_from_slice(&msg.left_x.to_le_bytes());
+    buf[15..17].copy_from_slice(&msg.left_y.to_le_bytes());
+    buf[17..19].copy_from_slice(&msg.right_x.to_le_bytes());
+    buf[19..21].copy_from_slice(&msg.right_y.to_le_bytes());
+    buf[21] = msg.flags & GP_VALID_FLAGS_MASK;
+    buf
+}
+
+#[inline]
+fn decode_gamepad_state_body(bytes: &[u8]) -> Result<GamepadStateMsg, ProtocolError> {
+    if bytes.len() != GAMEPAD_STATE_LEN {
+        return Err(ProtocolError::UnexpectedLength);
+    }
+    let buttons = u16::from_le_bytes([bytes[9], bytes[10]]);
+    if (buttons & !GP_BTN_VALID_MASK) != 0 {
+        return Err(ProtocolError::InvalidPayload);
+    }
+    let flags = bytes[21];
+    if (flags & !GP_VALID_FLAGS_MASK) != 0 {
+        return Err(ProtocolError::InvalidPayload);
+    }
+    Ok(GamepadStateMsg {
+        seq: read_u32_le(bytes, 5),
+        buttons,
+        left_trigger: bytes[11],
+        right_trigger: bytes[12],
+        left_x: i16::from_le_bytes([bytes[13], bytes[14]]),
+        left_y: i16::from_le_bytes([bytes[15], bytes[16]]),
+        right_x: i16::from_le_bytes([bytes[17], bytes[18]]),
+        right_y: i16::from_le_bytes([bytes[19], bytes[20]]),
+        flags,
+    })
 }
 
 #[inline]
@@ -1269,6 +1385,9 @@ pub fn decode_event_frame(bytes: &[u8]) -> Result<EventFrame, ProtocolError> {
                 arg_u8,
             }))
         }
+        t if t == MsgTag::GamepadStateReliable as u8 => Ok(EventFrame::GamepadStateReliable(
+            decode_gamepad_state_body(bytes)?,
+        )),
         t if t == MsgTag::Bye as u8 => {
             if bytes.len() != BYE_LEN {
                 return Err(ProtocolError::UnexpectedLength);

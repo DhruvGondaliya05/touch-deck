@@ -36,6 +36,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeckSyncSnapshot dco_decode_deck_sync_snapshot(dynamic raw);
 
   @protected
+  GamepadRumbleSnapshot dco_decode_gamepad_rumble_snapshot(dynamic raw);
+
+  @protected
   int dco_decode_i_16(dynamic raw);
 
   @protected
@@ -58,6 +61,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SessionInfo dco_decode_session_info(dynamic raw);
+
+  @protected
+  int dco_decode_u_16(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -86,6 +92,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeckSyncSnapshot sse_decode_deck_sync_snapshot(SseDeserializer deserializer);
 
   @protected
+  GamepadRumbleSnapshot sse_decode_gamepad_rumble_snapshot(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int sse_decode_i_16(SseDeserializer deserializer);
 
   @protected
@@ -108,6 +119,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SessionInfo sse_decode_session_info(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_u_16(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -136,6 +150,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_deck_sync_snapshot(
     DeckSyncSnapshot self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_gamepad_rumble_snapshot(
+    GamepadRumbleSnapshot self,
     SseSerializer serializer,
   );
 
@@ -171,6 +191,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_session_info(SessionInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_16(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

@@ -1,18 +1,32 @@
 package com.touchdeck.touch_deck_mobile
 
 import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import kotlin.math.atan2
+import kotlin.math.max
+import kotlin.math.roundToInt
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
@@ -23,6 +37,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
     private val channelName = "touch_deck/platform"
+    private val sensorChannelName = "touch_deck/sensors"
     private val keyAlias = "touch_deck_master_aes_key"
     private val mdnsType = "_touchdeck._udp."
     private val gcmIvBytes = 12
@@ -32,6 +47,21 @@ class MainActivity : FlutterActivity() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var nsdManager: NsdManager? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
+
+    // Tilt steering sensor (only registered while Gamepad Tilt Steering is active).
+    private var sensorManager: SensorManager? = null
+    private var rotationSensor: Sensor? = null
+    private var sensorSink: EventChannel.EventSink? = null
+    private var tiltListener: SensorEventListener? = null
+    private var tiltPosture: String = "upright"
+    private var lastRawTiltDeg: Double = 0.0
+    private var neutralTiltDeg: Double = 0.0
+    private var hasNeutralTilt: Boolean = false
+    private val rotMatrix = FloatArray(9)
+
+    // Gamepad rumble motor safety watchdog (cancels vibration if packets stop).
+    private val rumbleHandler = Handler(Looper.getMainLooper())
+    private val rumbleStopRunnable = Runnable { stopRumbleImmediate() }
 
     // Read-only MotionEvent batching probe (never logs coordinates).
     private var moveEvents: Long = 0
@@ -46,6 +76,23 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         nsdManager = getSystemService(Context.NSD_SERVICE) as? NsdManager
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, sensorChannelName)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    sensorSink = events
+                    startTiltSensor()
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    stopTiltSensor()
+                    sensorSink = null
+                }
+            })
+
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
         channel = ch
         ch.setMethodCallHandler { call, result ->
@@ -133,6 +180,31 @@ class MainActivity : FlutterActivity() {
                 }
                 "resetTouchProbe" -> {
                     resetTouchProbe()
+                    result.success(null)
+                }
+                "hasRotationSensor" -> {
+                    result.success(rotationSensor != null)
+                }
+                "setTiltPosture" -> {
+                    val mode = call.argument<String>("posture") ?: "upright"
+                    tiltPosture = if (mode == "flat") "flat" else "upright"
+                    hasNeutralTilt = false
+                    result.success(null)
+                }
+                "recenterTilt" -> {
+                    neutralTiltDeg = lastRawTiltDeg
+                    hasNeutralTilt = true
+                    result.success(neutralTiltDeg)
+                }
+                "setRumble" -> {
+                    val large = call.argument<Int>("large") ?: 0
+                    val small = call.argument<Int>("small") ?: 0
+                    val strength = call.argument<Double>("strength") ?: 1.0
+                    applyRumble(large, small, strength)
+                    result.success(null)
+                }
+                "stopRumble" -> {
+                    stopRumbleImmediate()
                     result.success(null)
                 }
                 "getTouchProbeStats" -> {
@@ -317,13 +389,118 @@ class MainActivity : FlutterActivity() {
         intervalCount = 0
     }
 
+    private fun currentVibrator(): Vibrator? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }
+
+    private fun applyRumble(large: Int, small: Int, strength: Double) {
+        rumbleHandler.removeCallbacks(rumbleStopRunnable)
+        val vib = currentVibrator() ?: return
+        if (!vib.hasVibrator()) return
+        val combined = max(large.coerceIn(0, 255), (small.coerceIn(0, 255) * 0.72).roundToInt())
+        val scaled = (combined * strength.coerceIn(0.0, 1.0)).roundToInt().coerceIn(0, 255)
+        if (scaled <= 4) {
+            vib.cancel()
+            return
+        }
+        val amp = if (vib.hasAmplitudeControl()) scaled else VibrationEffect.DEFAULT_AMPLITUDE
+        vib.vibrate(VibrationEffect.createOneShot(180L, amp))
+        // Safety cutoff so vibration stops automatically if network drops mid-rumble.
+        rumbleHandler.postDelayed(rumbleStopRunnable, 350L)
+    }
+
+    private fun stopRumbleImmediate() {
+        rumbleHandler.removeCallbacks(rumbleStopRunnable)
+        try {
+            currentVibrator()?.cancel()
+        } catch (_: Exception) {}
+    }
+
+    private fun computeTiltDeg(values: FloatArray): Double {
+        SensorManager.getRotationMatrixFromVector(rotMatrix, values)
+        // World-Up expressed in device coordinates = 3rd row of R (R[6], R[7], R[8]).
+        val gx = rotMatrix[6].toDouble()
+        val gy = rotMatrix[7].toDouble()
+        val gz = rotMatrix[8].toDouble()
+
+        val displayRot = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display?.rotation ?: Surface.ROTATION_90
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.rotation
+        }
+
+        val rad = if (tiltPosture == "flat") {
+            when (displayRot) {
+                Surface.ROTATION_90 -> atan2(gy, gz)
+                Surface.ROTATION_270 -> atan2(-gy, gz)
+                else -> atan2(-gx, gz)
+            }
+        } else {
+            when (displayRot) {
+                Surface.ROTATION_90 -> atan2(gy, gx)
+                Surface.ROTATION_270 -> atan2(-gy, -gx)
+                else -> atan2(-gx, gy)
+            }
+        }
+        return Math.toDegrees(rad)
+    }
+
+    private fun wrapAngleDeg(deg: Double): Double {
+        var d = deg
+        while (d > 180.0) d -= 360.0
+        while (d < -180.0) d += 360.0
+        return d
+    }
+
+    private fun startTiltSensor() {
+        stopTiltSensor()
+        val mgr = sensorManager ?: return
+        val sensor = rotationSensor ?: return
+        hasNeutralTilt = false
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val raw = computeTiltDeg(event.values)
+                lastRawTiltDeg = raw
+                if (!hasNeutralTilt) {
+                    neutralTiltDeg = raw
+                    hasNeutralTilt = true
+                }
+                val rel = wrapAngleDeg(raw - neutralTiltDeg)
+                sensorSink?.success(rel)
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        mgr.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        tiltListener = listener
+    }
+
+    private fun stopTiltSensor() {
+        val listener = tiltListener ?: return
+        tiltListener = null
+        try {
+            sensorManager?.unregisterListener(listener)
+        } catch (_: Exception) {}
+    }
+
     override fun onPause() {
+        stopTiltSensor()
+        stopRumbleImmediate()
         releaseLowLatencyWifiLock()
         stopMdns()
         super.onPause()
     }
 
     override fun onDestroy() {
+        stopTiltSensor()
+        stopRumbleImmediate()
         releaseLowLatencyWifiLock()
         stopMdns()
         super.onDestroy()

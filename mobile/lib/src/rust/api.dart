@@ -162,6 +162,56 @@ void sendBlenderCommand({
 BlenderStateSnapshot getBlenderState() =>
     RustLib.instance.api.crateApiGetBlenderState();
 
+/// Send a loss-tolerant full Xbox 360 gamepad state datagram.
+void sendGamepadState({
+  required int seq,
+  required int buttons,
+  required int leftTrigger,
+  required int rightTrigger,
+  required int leftX,
+  required int leftY,
+  required int rightX,
+  required int rightY,
+  required int flags,
+}) => RustLib.instance.api.crateApiSendGamepadState(
+  seq: seq,
+  buttons: buttons,
+  leftTrigger: leftTrigger,
+  rightTrigger: rightTrigger,
+  leftX: leftX,
+  leftY: leftY,
+  rightX: rightX,
+  rightY: rightY,
+  flags: flags,
+);
+
+/// Send a reliable Xbox 360 gamepad state (button release or neutral reset).
+void sendGamepadStateReliable({
+  required int seq,
+  required int buttons,
+  required int leftTrigger,
+  required int rightTrigger,
+  required int leftX,
+  required int leftY,
+  required int rightX,
+  required int rightY,
+  required int flags,
+}) => RustLib.instance.api.crateApiSendGamepadStateReliable(
+  seq: seq,
+  buttons: buttons,
+  leftTrigger: leftTrigger,
+  rightTrigger: rightTrigger,
+  leftX: leftX,
+  leftY: leftY,
+  rightX: rightX,
+  rightY: rightY,
+  flags: flags,
+);
+
+/// Poll the latest game vibration (rumble) update pushed over Stream C.
+GamepadRumbleSnapshot getGamepadRumble() =>
+    RustLib.instance.api.crateApiGetGamepadRumble();
+
 /// Fetch the latest latency and connection stats snapshot.
 MetricsSnapshot getMetrics() => RustLib.instance.api.crateApiGetMetrics();
 
@@ -212,6 +262,31 @@ class DeckSyncSnapshot {
           activeDeckId == other.activeDeckId &&
           activeApp == other.activeApp &&
           bundleJson == other.bundleJson;
+}
+
+class GamepadRumbleSnapshot {
+  final BigInt version;
+  final int largeMotor;
+  final int smallMotor;
+
+  const GamepadRumbleSnapshot({
+    required this.version,
+    required this.largeMotor,
+    required this.smallMotor,
+  });
+
+  @override
+  int get hashCode =>
+      version.hashCode ^ largeMotor.hashCode ^ smallMotor.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GamepadRumbleSnapshot &&
+          runtimeType == other.runtimeType &&
+          version == other.version &&
+          largeMotor == other.largeMotor &&
+          smallMotor == other.smallMotor;
 }
 
 class MetricsSnapshot {

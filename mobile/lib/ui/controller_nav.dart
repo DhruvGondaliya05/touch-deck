@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../design/tokens.dart';
 
-enum ControllerTab { trackpad, decks, blender }
+enum ControllerTab { trackpad, decks, blender, gamepad }
 
 /// Single unified Navigation Bar for switching between Trackpad, Custom Decks,
 /// and the ONE Blender 5.2 controller screen (bottom bar in Portrait, slim left
@@ -113,6 +113,7 @@ class ControllerNavBar extends StatelessWidget {
         'Blender',
         showDot: blenderConnected,
       ),
+      _item(ControllerTab.gamepad, Icons.sports_esports_rounded, 'Gamepad'),
     ];
 
     if (isLandscape) {

@@ -440,4 +440,55 @@ mod tests {
         let decoded: PhoneDeckSyncMsg = serde_json::from_slice(&wire[4..4 + len]).unwrap();
         assert_eq!(decoded, state_msg);
     }
+
+    #[test]
+    fn gamepad_state_and_rumble_round_trip() {
+        let gp = GamepadStateMsg {
+            seq: 77,
+            buttons: GP_BTN_A | GP_BTN_RIGHT_SHOULDER | GP_BTN_DPAD_UP,
+            left_trigger: 0,
+            right_trigger: 255,
+            left_x: i16::MIN,
+            left_y: i16::MAX,
+            right_x: -1234,
+            right_y: 5678,
+            flags: GP_FLAG_TILT_ACTIVE,
+        };
+        let dg = encode_gamepad_state(gp, false);
+        assert_eq!(dg.len(), GAMEPAD_STATE_LEN);
+        assert_eq!(decode_datagram(&dg), Ok(DatagramFrame::GamepadState(gp)));
+
+        let rel = encode_gamepad_state(GamepadStateMsg::neutral(78), true);
+        assert_eq!(
+            decode_event_frame(&rel),
+            Ok(EventFrame::GamepadStateReliable(GamepadStateMsg::neutral(
+                78
+            )))
+        );
+
+        // Reject invalid reserved button bit and unknown flag bit.
+        let mut bad_btn = dg;
+        bad_btn[9..11].copy_from_slice(&0x0800u16.to_le_bytes());
+        assert_eq!(
+            decode_datagram(&bad_btn),
+            Err(ProtocolError::InvalidPayload)
+        );
+
+        let mut bad_flag = dg;
+        bad_flag[21] = 0x80;
+        assert_eq!(
+            decode_datagram(&bad_flag),
+            Err(ProtocolError::InvalidPayload)
+        );
+
+        // Stream C rumble message round trip.
+        let rumble = PhoneDeckSyncMsg::GamepadRumble {
+            large_motor: 180,
+            small_motor: 95,
+        };
+        let wire = encode_deck_sync_msg(&rumble).unwrap();
+        let len = parse_deck_sync_len([wire[0], wire[1], wire[2], wire[3]]).unwrap();
+        let decoded: PhoneDeckSyncMsg = serde_json::from_slice(&wire[4..4 + len]).unwrap();
+        assert_eq!(decoded, rumble);
+    }
 }

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, RunEvent, State};
 use tokio::runtime::Runtime;
-use touch_deck_input::WindowsInputBackend;
+use touch_deck_input::{WindowsInputBackend, create_default_gamepad_backend};
 use touch_deck_net::{
     BlenderBridge, DEFAULT_BLENDER_BRIDGE_PORT, DEFAULT_PORT, DeckStore, ImportDecksResult,
     MdnsAdvertiser, PairedDevice, ServerMetrics, TouchDeckServer, TrustStore, candidate_bind_ips,
@@ -95,6 +95,10 @@ struct DesktopStatus {
     blender_workspace: String,
     blender_port: u16,
     blender_auth_failures: u64,
+    gamepad_driver_name: String,
+    gamepad_driver_status: String,
+    gamepad_active: bool,
+    gamepad_error: Option<String>,
     devices: Vec<PairedDeviceDto>,
 }
 
@@ -162,6 +166,10 @@ impl DesktopStatus {
             blender_workspace: bl_st.workspace,
             blender_port: bl_port,
             blender_auth_failures: bl_fails,
+            gamepad_driver_name: m.gamepad_driver_name,
+            gamepad_driver_status: m.gamepad_driver_status,
+            gamepad_active: m.gamepad_active,
+            gamepad_error: m.gamepad_error,
             devices: devices.into_iter().map(Into::into).collect(),
         }
     }
@@ -227,6 +235,7 @@ impl AppState {
         {
             srv.attach_blender_bridge(Arc::clone(br));
         }
+        srv.attach_gamepad_backend(create_default_gamepad_backend());
         if let Ok(mut guard) = self.server.lock() {
             *guard = Some(srv);
         }
@@ -494,6 +503,26 @@ fn rotate_blender_token(state: State<'_, AppState>) -> Result<DesktopStatus, Str
 }
 
 #[tauri::command]
+fn reset_gamepad(state: State<'_, AppState>) -> DesktopStatus {
+    if let Ok(guard) = state.server.lock()
+        && let Some(srv) = guard.as_ref()
+    {
+        srv.reset_gamepad();
+    }
+    state.status()
+}
+
+#[tauri::command]
+fn refresh_gamepad_driver(state: State<'_, AppState>) -> DesktopStatus {
+    if let Ok(guard) = state.server.lock()
+        && let Some(srv) = guard.as_ref()
+    {
+        srv.refresh_gamepad_status();
+    }
+    state.status()
+}
+
+#[tauri::command]
 fn open_blender_addon_folder() -> Result<String, String> {
     let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
@@ -605,6 +634,8 @@ pub fn run() {
             list_running_apps,
             rotate_blender_token,
             open_blender_addon_folder,
+            reset_gamepad,
+            refresh_gamepad_driver,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Touch Deck desktop application");

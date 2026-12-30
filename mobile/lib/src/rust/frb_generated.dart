@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 22762754;
+  int get rustContentHash => -1633990779;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -92,6 +92,8 @@ abstract class RustLibApi extends BaseApi {
   BlenderStateSnapshot crateApiGetBlenderState();
 
   DeckSyncSnapshot crateApiGetDeckSyncState();
+
+  GamepadRumbleSnapshot crateApiGetGamepadRumble();
 
   MetricsSnapshot crateApiGetMetrics();
 
@@ -122,6 +124,30 @@ abstract class RustLibApi extends BaseApi {
     required String controlId,
     required int phase,
     required int value,
+  });
+
+  void crateApiSendGamepadState({
+    required int seq,
+    required int buttons,
+    required int leftTrigger,
+    required int rightTrigger,
+    required int leftX,
+    required int leftY,
+    required int rightX,
+    required int rightY,
+    required int flags,
+  });
+
+  void crateApiSendGamepadStateReliable({
+    required int seq,
+    required int buttons,
+    required int leftTrigger,
+    required int rightTrigger,
+    required int leftX,
+    required int leftY,
+    required int rightX,
+    required int rightY,
+    required int flags,
   });
 
   void crateApiSendKeyEvent({required int keyCode, required bool down});
@@ -300,12 +326,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "get_deck_sync_state", argNames: []);
 
   @override
-  MetricsSnapshot crateApiGetMetrics() {
+  GamepadRumbleSnapshot crateApiGetGamepadRumble() {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 6)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_gamepad_rumble_snapshot,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiGetGamepadRumbleConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetGamepadRumbleConstMeta =>
+      const TaskConstMeta(debugName: "get_gamepad_rumble", argNames: []);
+
+  @override
+  MetricsSnapshot crateApiGetMetrics() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_metrics_snapshot,
@@ -327,7 +375,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_String,
@@ -359,7 +407,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 9,
             port: port_,
           );
         },
@@ -392,7 +440,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_8(cmdCode, serializer);
           sse_encode_i_16(argI16, serializer);
           sse_encode_u_8(argU8, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -427,7 +475,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_32(seq, serializer);
           sse_encode_i_32(totalA, serializer);
           sse_encode_i_32(totalB, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -460,7 +508,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(controlId, serializer);
           sse_encode_u_8(phase, serializer);
           sse_encode_i_16(value, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -479,6 +527,133 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  void crateApiSendGamepadState({
+    required int seq,
+    required int buttons,
+    required int leftTrigger,
+    required int rightTrigger,
+    required int leftX,
+    required int leftY,
+    required int rightX,
+    required int rightY,
+    required int flags,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(seq, serializer);
+          sse_encode_u_16(buttons, serializer);
+          sse_encode_u_8(leftTrigger, serializer);
+          sse_encode_u_8(rightTrigger, serializer);
+          sse_encode_i_16(leftX, serializer);
+          sse_encode_i_16(leftY, serializer);
+          sse_encode_i_16(rightX, serializer);
+          sse_encode_i_16(rightY, serializer);
+          sse_encode_u_8(flags, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSendGamepadStateConstMeta,
+        argValues: [
+          seq,
+          buttons,
+          leftTrigger,
+          rightTrigger,
+          leftX,
+          leftY,
+          rightX,
+          rightY,
+          flags,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSendGamepadStateConstMeta => const TaskConstMeta(
+    debugName: "send_gamepad_state",
+    argNames: [
+      "seq",
+      "buttons",
+      "leftTrigger",
+      "rightTrigger",
+      "leftX",
+      "leftY",
+      "rightX",
+      "rightY",
+      "flags",
+    ],
+  );
+
+  @override
+  void crateApiSendGamepadStateReliable({
+    required int seq,
+    required int buttons,
+    required int leftTrigger,
+    required int rightTrigger,
+    required int leftX,
+    required int leftY,
+    required int rightX,
+    required int rightY,
+    required int flags,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(seq, serializer);
+          sse_encode_u_16(buttons, serializer);
+          sse_encode_u_8(leftTrigger, serializer);
+          sse_encode_u_8(rightTrigger, serializer);
+          sse_encode_i_16(leftX, serializer);
+          sse_encode_i_16(leftY, serializer);
+          sse_encode_i_16(rightX, serializer);
+          sse_encode_i_16(rightY, serializer);
+          sse_encode_u_8(flags, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSendGamepadStateReliableConstMeta,
+        argValues: [
+          seq,
+          buttons,
+          leftTrigger,
+          rightTrigger,
+          leftX,
+          leftY,
+          rightX,
+          rightY,
+          flags,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSendGamepadStateReliableConstMeta =>
+      const TaskConstMeta(
+        debugName: "send_gamepad_state_reliable",
+        argNames: [
+          "seq",
+          "buttons",
+          "leftTrigger",
+          "rightTrigger",
+          "leftX",
+          "leftY",
+          "rightX",
+          "rightY",
+          "flags",
+        ],
+      );
+
+  @override
   void crateApiSendKeyEvent({required int keyCode, required bool down}) {
     return handler.executeSync(
       SyncTask(
@@ -486,7 +661,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_u_8(keyCode, serializer);
           sse_encode_bool(down, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -511,7 +686,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_u_8(actionCode, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -537,7 +712,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(right, serializer);
           sse_encode_bool(down, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -570,7 +745,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_32(seq, serializer);
           sse_encode_i_32(totalDx, serializer);
           sse_encode_i_32(totalDy, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -603,7 +778,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_32(seq, serializer);
           sse_encode_i_32(totalDx, serializer);
           sse_encode_i_32(totalDy, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -636,7 +811,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_32(seq, serializer);
           sse_encode_i_32(totalDx, serializer);
           sse_encode_i_32(totalDy, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -669,7 +844,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_32(seq, serializer);
           sse_encode_i_32(totalDx, serializer);
           sse_encode_i_32(totalDy, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -694,7 +869,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(text, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 22)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -717,7 +892,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_i_16(delta, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 23)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -768,6 +943,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       activeDeckId: dco_decode_opt_String(arr[1]),
       activeApp: dco_decode_opt_String(arr[2]),
       bundleJson: dco_decode_opt_String(arr[3]),
+    );
+  }
+
+  @protected
+  GamepadRumbleSnapshot dco_decode_gamepad_rumble_snapshot(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return GamepadRumbleSnapshot(
+      version: dco_decode_u_64(arr[0]),
+      largeMotor: dco_decode_u_8(arr[1]),
+      smallMotor: dco_decode_u_8(arr[2]),
     );
   }
 
@@ -850,6 +1038,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  int dco_decode_u_16(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
+
+  @protected
   int dco_decode_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -908,6 +1102,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       activeDeckId: var_activeDeckId,
       activeApp: var_activeApp,
       bundleJson: var_bundleJson,
+    );
+  }
+
+  @protected
+  GamepadRumbleSnapshot sse_decode_gamepad_rumble_snapshot(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_version = sse_decode_u_64(deserializer);
+    var var_largeMotor = sse_decode_u_8(deserializer);
+    var var_smallMotor = sse_decode_u_8(deserializer);
+    return GamepadRumbleSnapshot(
+      version: var_version,
+      largeMotor: var_largeMotor,
+      smallMotor: var_smallMotor,
     );
   }
 
@@ -1002,6 +1211,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  int sse_decode_u_16(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getUint16();
+  }
+
+  @protected
   int sse_decode_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint32();
@@ -1056,6 +1271,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.activeDeckId, serializer);
     sse_encode_opt_String(self.activeApp, serializer);
     sse_encode_opt_String(self.bundleJson, serializer);
+  }
+
+  @protected
+  void sse_encode_gamepad_rumble_snapshot(
+    GamepadRumbleSnapshot self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_64(self.version, serializer);
+    sse_encode_u_8(self.largeMotor, serializer);
+    sse_encode_u_8(self.smallMotor, serializer);
   }
 
   @protected
@@ -1133,6 +1359,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.fpShort, serializer);
     sse_encode_String(self.serverAddr, serializer);
+  }
+
+  @protected
+  void sse_encode_u_16(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putUint16(self);
   }
 
   @protected

@@ -226,6 +226,10 @@ pub enum PhoneDeckSyncMsg {
     BlenderState {
         state: BlenderStateInfo,
     },
+    GamepadRumble {
+        large_motor: u8,
+        small_motor: u8,
+    },
 }
 
 pub fn is_valid_slug(s: &str) -> bool {

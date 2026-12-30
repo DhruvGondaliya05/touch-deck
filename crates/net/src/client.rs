@@ -11,14 +11,14 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use touch_deck_protocol::{
     BlenderCmd, BlenderCmdMsg, BlenderNavKind, BlenderNavMsg, CERT_FP_LEN, ClockEstimator,
-    ControlFrame, DeckTriggerMsg, HEADER_LEN, KeyEventMsg, MAX_CONTROL_FRAME_LEN,
+    ControlFrame, DeckTriggerMsg, GamepadStateMsg, HEADER_LEN, KeyEventMsg, MAX_CONTROL_FRAME_LEN,
     MAX_UNICODE_TEXT_BYTES, MediaAction, MouseBtn, MouseButtonMsg, PairRequest, PairStatus,
     PhoneDeckSyncMsg, PingMsg, PointerEnd, PointerMove, QrPayload, ReconnectHello, ReconnectStatus,
     RollingWindow, SummaryStats, TriggerPhase, VirtualKey, decode_control_frame,
-    encode_blender_cmd, encode_blender_nav, encode_bye, encode_deck_trigger, encode_heartbeat,
-    encode_key_event, encode_media_key, encode_mouse_button, encode_pair_request, encode_ping,
-    encode_pointer_end, encode_pointer_move, encode_reconnect_hello, encode_scroll_end,
-    encode_scroll_move, encode_unicode_text, encode_zoom_step, hex_decode_exact,
+    encode_blender_cmd, encode_blender_nav, encode_bye, encode_deck_trigger, encode_gamepad_state,
+    encode_heartbeat, encode_key_event, encode_media_key, encode_mouse_button, encode_pair_request,
+    encode_ping, encode_pointer_end, encode_pointer_move, encode_reconnect_hello,
+    encode_scroll_end, encode_scroll_move, encode_unicode_text, encode_zoom_step, hex_decode_exact,
     parse_deck_sync_len,
 };
 
@@ -62,6 +62,13 @@ pub struct BlenderClientState {
     pub state_json: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GamepadRumbleClientState {
+    pub version: u64,
+    pub large_motor: u8,
+    pub small_motor: u8,
+}
+
 enum OutgoingEvent {
     PointerEnd(PointerEnd),
     MouseButton(MouseButtonMsg),
@@ -72,6 +79,7 @@ enum OutgoingEvent {
     ZoomStep(i16),
     DeckTrigger(DeckTriggerMsg),
     BlenderCommand(BlenderCmdMsg),
+    GamepadStateReliable(GamepadStateMsg),
     Bye,
 }
 
@@ -85,6 +93,7 @@ struct ClientShared {
     last_error: Mutex<Option<String>>,
     deck_sync: Mutex<DeckSyncClientState>,
     blender_state: Mutex<BlenderClientState>,
+    gamepad_rumble: Mutex<GamepadRumbleClientState>,
     fp_short: String,
 }
 
@@ -372,6 +381,7 @@ impl TouchDeckClient {
             last_error: Mutex::new(None),
             deck_sync: Mutex::new(DeckSyncClientState::default()),
             blender_state: Mutex::new(BlenderClientState::default()),
+            gamepad_rumble: Mutex::new(GamepadRumbleClientState::default()),
             fp_short,
         });
 
@@ -420,6 +430,9 @@ impl TouchDeckClient {
                     }
                     OutgoingEvent::BlenderCommand(cmd) => {
                         write_framed(&mut ev_send, &encode_blender_cmd(cmd)).await
+                    }
+                    OutgoingEvent::GamepadStateReliable(gp) => {
+                        write_framed(&mut ev_send, &encode_gamepad_state(gp, true)).await
                     }
                     OutgoingEvent::Bye => {
                         let _ = write_framed(&mut ev_send, &encode_bye()).await;
@@ -545,6 +558,16 @@ impl TouchDeckClient {
                             {
                                 bs.state_json = Some(json);
                                 bs.version = bs.version.wrapping_add(1);
+                            }
+                        }
+                        PhoneDeckSyncMsg::GamepadRumble {
+                            large_motor,
+                            small_motor,
+                        } => {
+                            if let Ok(mut rs) = sync_shared.gamepad_rumble.lock() {
+                                rs.large_motor = large_motor;
+                                rs.small_motor = small_motor;
+                                rs.version = rs.version.wrapping_add(1);
                             }
                         }
                     }
@@ -727,6 +750,24 @@ impl TouchDeckClient {
             .blender_state
             .lock()
             .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    #[inline]
+    pub fn send_gamepad_state(&self, msg: GamepadStateMsg) {
+        let bytes = encode_gamepad_state(msg, false);
+        let _ = self.conn.send_datagram(bytes.to_vec().into());
+    }
+
+    pub fn send_gamepad_state_reliable(&self, msg: GamepadStateMsg) {
+        let _ = self.event_tx.send(OutgoingEvent::GamepadStateReliable(msg));
+    }
+
+    pub fn gamepad_rumble(&self) -> GamepadRumbleClientState {
+        self.shared
+            .gamepad_rumble
+            .lock()
+            .map(|g| *g)
             .unwrap_or_default()
     }
 

@@ -15,6 +15,7 @@ import 'ui/blender_screen.dart';
 import 'ui/brand_mark.dart';
 import 'ui/controller_nav.dart';
 import 'ui/deck_screen.dart';
+import 'ui/gamepad_screen.dart';
 import 'ui/sheets.dart';
 import 'ui/trackpad_screen.dart';
 
@@ -104,6 +105,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   bool _connected = false;
   bool _showDecks = false;
   bool _showBlender = false;
+  bool _showGamepad = false;
   bool _showManual = false;
 
   String _phoneName = 'Android Phone';
@@ -120,6 +122,10 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
 
   BlenderState _blenderState = const BlenderState();
   int _blenderVersion = -1;
+
+  int _rumbleLarge = 0;
+  int _rumbleSmall = 0;
+  int _rumbleVersion = -1;
 
   Map<String, num> _nativeProbe = const {};
   rust.MetricsSnapshot? _metrics;
@@ -449,6 +455,9 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       _connected = false;
       _showDecks = false;
       _showBlender = false;
+      _showGamepad = false;
+      _rumbleLarge = 0;
+      _rumbleSmall = 0;
       _pairingInFlight = false;
       _sasCode = null;
       _metrics = null;
@@ -462,6 +471,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       setState(() {
         _showDecks = true;
         _showBlender = false;
+        _showGamepad = false;
       });
     }
   }
@@ -471,6 +481,17 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       setState(() {
         _showDecks = false;
         _showBlender = true;
+        _showGamepad = false;
+      });
+    }
+  }
+
+  Future<void> _openGamepad() async {
+    if (mounted) {
+      setState(() {
+        _showDecks = false;
+        _showBlender = false;
+        _showGamepad = true;
       });
     }
   }
@@ -480,8 +501,108 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       setState(() {
         _showDecks = false;
         _showBlender = false;
+        _showGamepad = false;
       });
     }
+  }
+
+  void _showTabPickerSheet(TouchDeckPalette p) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: p.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(p.panelRadius),
+        ),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+          child: Row(
+            children: [
+              _tabPickTile(
+                ctx,
+                p,
+                Icons.touch_app_outlined,
+                'Trackpad',
+                _openTrackpad,
+              ),
+              const SizedBox(width: 8),
+              _tabPickTile(
+                ctx,
+                p,
+                Icons.grid_view_rounded,
+                'Decks',
+                _openDecks,
+              ),
+              const SizedBox(width: 8),
+              _tabPickTile(
+                ctx,
+                p,
+                Icons.view_in_ar_rounded,
+                'Blender',
+                _openBlender,
+              ),
+              const SizedBox(width: 8),
+              _tabPickTile(
+                ctx,
+                p,
+                Icons.sports_esports_rounded,
+                'Gamepad',
+                () {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tabPickTile(
+    BuildContext ctx,
+    TouchDeckPalette p,
+    IconData icon,
+    String label,
+    VoidCallback onTap,
+  ) {
+    final active = label == 'Gamepad';
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(p.controlRadius),
+        onTap: () {
+          Navigator.of(ctx).pop();
+          onTap();
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            color: active ? p.signal : p.key,
+            borderRadius: BorderRadius.circular(p.controlRadius),
+            border: Border.all(color: active ? p.signal : p.borderControl),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 20, color: active ? p.onSignal : p.textPrimary),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontFamily: p.bodyFont,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: active ? p.onSignal : p.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _startPolling() {
@@ -490,6 +611,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       final snap = rust.getMetrics();
       final deckSnap = rust.getDeckSyncState();
       final blSnap = rust.getBlenderState();
+      final rmSnap = rust.getGamepadRumble();
       Map<String, num> nativeStats = _nativeProbe;
       try {
         final raw = await _platform.invokeMapMethod<String, num>(
@@ -524,6 +646,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       if (nextBlVer != _blenderVersion && blSnap.stateJson != null) {
         nextBlState = BlenderState.tryParse(blSnap.stateJson);
       }
+      final nextRmVer = rmSnap.version.toInt();
       setState(() {
         _metrics = snap;
         _nativeProbe = nativeStats;
@@ -533,6 +656,11 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         _activeApp = nextActiveApp;
         _blenderVersion = nextBlVer;
         _blenderState = nextBlState;
+        if (nextRmVer != _rumbleVersion) {
+          _rumbleVersion = nextRmVer;
+          _rumbleLarge = rmSnap.largeMotor;
+          _rumbleSmall = rmSnap.smallMotor;
+        }
       });
     });
   }
@@ -567,50 +695,68 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     if (_loading) {
       body = Center(child: CircularProgressIndicator(color: p.signal));
     } else if (_connected) {
-      final currentTab = _showBlender
-          ? ControllerTab.blender
-          : (_showDecks ? ControllerTab.decks : ControllerTab.trackpad);
+      final currentTab = _showGamepad
+          ? ControllerTab.gamepad
+          : (_showBlender
+                ? ControllerTab.blender
+                : (_showDecks ? ControllerTab.decks : ControllerTab.trackpad));
 
-      final Widget activeScreen = _showBlender
-          ? BlenderScreen(
+      final Widget activeScreen = _showGamepad
+          ? GamepadScreen(
               pcName: _pairedPc?.pcName ?? 'PC',
               palette: p,
-              state: _blenderState,
               rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
               haptics: widget.settings.haptics,
+              rumbleLarge: _rumbleLarge,
+              rumbleSmall: _rumbleSmall,
               onBackToHome: () => _disconnect(),
-              onSwitchToTrackpad: _openTrackpad,
+              onOpenTabs: () => _showTabPickerSheet(p),
               onToggleOrientation: _toggleOrientation,
             )
-          : (_showDecks
-                ? DeckScreen(
+          : (_showBlender
+                ? BlenderScreen(
                     pcName: _pairedPc?.pcName ?? 'PC',
                     palette: p,
-                    bundle: _deckBundle,
-                    activeDeckId: _activeDeckId,
-                    activeApp: _activeApp,
+                    state: _blenderState,
                     rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
                     haptics: widget.settings.haptics,
                     onBackToHome: () => _disconnect(),
                     onSwitchToTrackpad: _openTrackpad,
                     onToggleOrientation: _toggleOrientation,
                   )
-                : TrackpadScreen(
-                    pcName: _pairedPc?.pcName ?? 'PC',
-                    pcFpShort: _pairedPc?.pcFpShort ?? '',
-                    palette: p,
-                    settings: widget.settings,
-                    metrics: _metrics,
-                    nativeProbe: _nativeProbe,
-                    onSettingsChanged: widget.onSettingsChanged,
-                    onDisconnect: () => _disconnect(),
-                    onResetProbes: _resetProbes,
-                    onToggleOrientation: _toggleOrientation,
-                  ));
+                : (_showDecks
+                      ? DeckScreen(
+                          pcName: _pairedPc?.pcName ?? 'PC',
+                          palette: p,
+                          bundle: _deckBundle,
+                          activeDeckId: _activeDeckId,
+                          activeApp: _activeApp,
+                          rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
+                          haptics: widget.settings.haptics,
+                          onBackToHome: () => _disconnect(),
+                          onSwitchToTrackpad: _openTrackpad,
+                          onToggleOrientation: _toggleOrientation,
+                        )
+                      : TrackpadScreen(
+                          pcName: _pairedPc?.pcName ?? 'PC',
+                          pcFpShort: _pairedPc?.pcFpShort ?? '',
+                          palette: p,
+                          settings: widget.settings,
+                          metrics: _metrics,
+                          nativeProbe: _nativeProbe,
+                          onSettingsChanged: widget.onSettingsChanged,
+                          onDisconnect: () => _disconnect(),
+                          onResetProbes: _resetProbes,
+                          onToggleOrientation: _toggleOrientation,
+                        )));
 
       body = LayoutBuilder(
         builder: (context, constraints) {
           final isLandscape = constraints.maxWidth > constraints.maxHeight;
+          // Owner approved full-width Gamepad in Landscape with compact "Tabs" pill.
+          if (_showGamepad && isLandscape) {
+            return activeScreen;
+          }
           final nav = ControllerNavBar(
             current: currentTab,
             palette: p,
@@ -621,6 +767,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
               if (tab == ControllerTab.trackpad) _openTrackpad();
               if (tab == ControllerTab.decks) _openDecks();
               if (tab == ControllerTab.blender) _openBlender();
+              if (tab == ControllerTab.gamepad) _openGamepad();
             },
           );
           if (isLandscape) {

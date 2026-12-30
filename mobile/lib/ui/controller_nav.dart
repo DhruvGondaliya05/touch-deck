@@ -46,7 +46,7 @@ class ControllerNavBar extends StatelessWidget {
             AnimatedContainer(
               duration: TouchDeckMetrics.transitionDuration,
               curve: TouchDeckMetrics.motionCurve,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
               decoration: active
                   ? BoxDecoration(
                       color: p.signal.withValues(alpha: 0.16),
@@ -103,7 +103,7 @@ class ControllerNavBar extends StatelessWidget {
           onSelect(tab);
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: content,
         ),
       ),
@@ -141,12 +141,12 @@ class ControllerNavBar extends StatelessWidget {
     }
 
     return Container(
-      height: 60,
+      constraints: const BoxConstraints(minHeight: 68),
       decoration: BoxDecoration(
         color: p.surface,
         border: Border(top: BorderSide(color: p.hairline)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       child: Row(children: items),
     );
   }

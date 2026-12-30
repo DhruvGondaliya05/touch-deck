@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:touch_deck_mobile/design/tokens.dart';
 import 'package:touch_deck_mobile/main.dart';
 import 'package:touch_deck_mobile/settings_store.dart';
+import 'package:touch_deck_mobile/ui/controller_nav.dart';
 import 'package:touch_deck_mobile/ui/sheets.dart';
 import 'package:touch_deck_mobile/ui/trackpad_screen.dart';
 
@@ -173,5 +174,45 @@ void main() {
     expect(decoded.naturalScroll, false);
     expect(decoded.leftHanded, true);
     expect(decoded.haptics, false);
+  });
+
+  testWidgets('ControllerNavBar fits 4 tabs with large font scaling', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final palette = TouchDeckTheme.paletteFor(
+      TouchDeckThemeId.fieldStudio,
+      Brightness.dark,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: TouchDeckTheme.dark(id: TouchDeckThemeId.fieldStudio),
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+          child: Scaffold(
+            body: const SizedBox.shrink(),
+            bottomNavigationBar: ControllerNavBar(
+              current: ControllerTab.trackpad,
+              palette: palette,
+              isLandscape: false,
+              blenderConnected: true,
+              haptics: false,
+              onSelect: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Trackpad'), findsOneWidget);
+    expect(find.text('Decks'), findsOneWidget);
+    expect(find.text('Blender'), findsOneWidget);
+    expect(find.text('Gamepad'), findsOneWidget);
   });
 }

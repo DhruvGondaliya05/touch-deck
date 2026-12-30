@@ -11,6 +11,11 @@ import 'pad_motif.dart';
 import 'sheets.dart';
 import 'tactile.dart';
 
+/// Monotonic across tab switches so re-mounting TrackpadScreen never sends
+/// `epoch <= closed_epoch` to the PC's running-total tracker.
+int _nextTrackpadEpoch = 1;
+int _nextTrackpadScrollEpoch = 1;
+
 /// Daily-use Touch Deck trackpad screen (Milestone 4, responsive Portrait + Landscape).
 class TrackpadScreen extends StatefulWidget {
   const TrackpadScreen({
@@ -49,7 +54,7 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
   final Map<int, Offset> _startPos = {};
   DateTime? _gestureStartTime;
   DateTime? _lastTapTime;
-  int _epoch = 1;
+  int _epoch = _nextTrackpadEpoch;
   int _seq = 0;
   double _accumX = 0;
   double _accumY = 0;
@@ -59,7 +64,7 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
   int? _lastFlutterMoveUs;
   final List<int> _flutterIntervalsUs = [];
 
-  int _scrollEpoch = 1;
+  int _scrollEpoch = _nextTrackpadScrollEpoch;
   int _scrollSeq = 0;
   double _scrollAccumX = 0;
   double _scrollAccumY = 0;
@@ -96,6 +101,28 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
     if (_rightBtnDown) {
       rust.sendMouseButton(right: true, down: false);
       _rightBtnDown = false;
+    }
+    if (_scrollSeq > 0) {
+      _scrollSeq += 1;
+      rust.sendScrollEnd(
+        epoch: _scrollEpoch,
+        seq: _scrollSeq,
+        totalDx: _scrollAccumX.round(),
+        totalDy: _scrollAccumY.round(),
+      );
+      _scrollEpoch = ++_nextTrackpadScrollEpoch;
+      _scrollSeq = 0;
+    }
+    if (_railSeq > 0) {
+      _railSeq += 1;
+      rust.sendScrollEnd(
+        epoch: _scrollEpoch,
+        seq: _railSeq,
+        totalDx: 0,
+        totalDy: _railAccumY.round(),
+      );
+      _scrollEpoch = ++_nextTrackpadScrollEpoch;
+      _railSeq = 0;
     }
     _releaseAllModifiers(updateState: false);
   }
@@ -261,7 +288,7 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
         totalDx: totalDx,
         totalDy: totalDy,
       );
-      _epoch += 1;
+      _epoch = ++_nextTrackpadEpoch;
 
       if (_isDragging) {
         rust.sendMouseButton(right: false, down: false);
@@ -287,7 +314,7 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
           totalDx: _scrollAccumX.round(),
           totalDy: _scrollAccumY.round(),
         );
-        _scrollEpoch += 1;
+        _scrollEpoch = ++_nextTrackpadScrollEpoch;
       } else if (!cancelled &&
           !_twoFingerMoved &&
           _gestureStartTime != null &&
@@ -332,7 +359,7 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
         totalDx: 0,
         totalDy: _railAccumY.round(),
       );
-      _scrollEpoch += 1;
+      _scrollEpoch = ++_nextTrackpadScrollEpoch;
       _railSeq = 0;
     }
   }

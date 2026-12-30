@@ -297,7 +297,14 @@ impl InputBackend for WindowsInputBackend {
             self.held_right = false;
             batch.push(Self::mouse_input(0, 0, 0, MOUSEEVENTF_RIGHTUP));
         }
-        let keys: Vec<InputKey> = self.held_keys.drain().collect();
+        let mut keys: Vec<InputKey> = self.held_keys.drain().collect();
+        // Release regular keys before modifiers (Ctrl/Shift/Alt/Win) so shortcuts exit cleanly.
+        keys.sort_by_key(|k| {
+            matches!(
+                k,
+                InputKey::Ctrl | InputKey::Shift | InputKey::Alt | InputKey::Win
+            )
+        });
         for k in keys {
             batch.push(Self::vk_input(Self::map_vk(k), false));
         }

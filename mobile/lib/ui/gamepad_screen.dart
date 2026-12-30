@@ -10,6 +10,10 @@ import '../src/rust/api.dart' as rust;
 import 'brand_mark.dart';
 import 'tactile.dart';
 
+/// Monotonic across tab switches so re-entering Gamepad never collides with
+/// an in-flight datagram sequence number (`0` is reserved for neutral reset).
+int _nextGamepadSeq = 1;
+
 /// Ergonomic virtual Xbox 360 gamepad with multitouch, tilt steering, rumble
 /// feedback, and an editable layout saved locally on the phone.
 ///
@@ -63,7 +67,6 @@ class _GamepadScreenState extends State<GamepadScreen> {
   bool _hasSensor = true;
 
   // Monotonic sequence number for out-of-order datagram protection (`0` = reliable reset).
-  int _seq = 1;
   DateTime _lastContinuousSend = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _rumbleRefreshTimer;
 
@@ -295,8 +298,8 @@ class _GamepadScreenState extends State<GamepadScreen> {
     }
     _lastContinuousSend = now;
     _lastSent = state;
-    final seq = _seq;
-    _seq = (_seq >= 0x7FFFFFFF) ? 1 : _seq + 1;
+    final seq = _nextGamepadSeq;
+    _nextGamepadSeq = (_nextGamepadSeq >= 0x7FFFFFFF) ? 1 : _nextGamepadSeq + 1;
 
     final override = widget.onSendStateOverride;
     if (override != null) {

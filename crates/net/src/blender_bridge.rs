@@ -51,6 +51,7 @@ struct BridgeInner {
     token_path: Option<PathBuf>,
     token_bytes: Mutex<[u8; BLENDER_TOKEN_BYTES]>,
     connected: AtomicBool,
+    active_conn_id: AtomicU64,
     auth_failures: AtomicU64,
     shutdown: AtomicBool,
     drop_client: Notify,
@@ -104,6 +105,7 @@ impl BlenderBridge {
             token_path,
             token_bytes: Mutex::new(token_bytes),
             connected: AtomicBool::new(false),
+            active_conn_id: AtomicU64::new(0),
             auth_failures: AtomicU64::new(0),
             shutdown: AtomicBool::new(false),
             drop_client: Notify::new(),
@@ -356,7 +358,9 @@ async fn handle_client(stream: TcpStream, inner: Arc<BridgeInner>) {
         return;
     }
 
-    // Disconnect any previous Blender socket before claiming the slot.
+    // Disconnect any previous Blender socket and claim the slot with a unique ID
+    // so the exiting old socket cannot wipe out this newer connection's state.
+    let my_conn_id = inner.active_conn_id.fetch_add(1, Ordering::SeqCst) + 1;
     inner.drop_client.notify_waiters();
 
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
@@ -388,13 +392,20 @@ async fn handle_client(stream: TcpStream, inner: Arc<BridgeInner>) {
 
     loop {
         tokio::select! {
-            _ = inner.drop_client.notified() => break,
+            _ = inner.drop_client.notified() => {
+                if inner.active_conn_id.load(Ordering::SeqCst) != my_conn_id
+                    || inner.shutdown.load(Ordering::SeqCst)
+                {
+                    break;
+                }
+            }
             _ = inner.stop_notify.notified() => break,
             maybe_line = read_bounded_line(&mut reader) => {
                 let Some(line) = maybe_line else { break; };
                 if let Ok(msg) = serde_json::from_str::<IncomingMsg>(&line)
                     && msg.msg_type == "state"
                     && let Some(mut st) = msg.state
+                    && inner.active_conn_id.load(Ordering::SeqCst) == my_conn_id
                 {
                     st.connected = true;
                     if let Ok(mut guard) = inner.state.lock() {
@@ -407,16 +418,19 @@ async fn handle_client(stream: TcpStream, inner: Arc<BridgeInner>) {
     }
 
     write_task.abort();
-    if let Ok(mut slot) = inner.tx.lock() {
-        *slot = None;
+    // Only clear shared state if we are still the active connection.
+    if inner.active_conn_id.load(Ordering::SeqCst) == my_conn_id {
+        if let Ok(mut slot) = inner.tx.lock() {
+            *slot = None;
+        }
+        inner.connected.store(false, Ordering::SeqCst);
+        let disconnected = BlenderStateInfo {
+            connected: false,
+            ..BlenderStateInfo::default()
+        };
+        if let Ok(mut st) = inner.state.lock() {
+            *st = disconnected.clone();
+        }
+        (inner.on_state)(disconnected);
     }
-    inner.connected.store(false, Ordering::SeqCst);
-    let disconnected = BlenderStateInfo {
-        connected: false,
-        ..BlenderStateInfo::default()
-    };
-    if let Ok(mut st) = inner.state.lock() {
-        *st = disconnected.clone();
-    }
-    (inner.on_state)(disconnected);
 }

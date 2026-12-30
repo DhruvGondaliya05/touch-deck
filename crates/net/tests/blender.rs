@@ -143,3 +143,53 @@ async fn blender_bridge_auth_nav_state_and_pause_cancel() {
     client.disconnect();
     bridge.stop();
 }
+
+#[tokio::test]
+async fn blender_bridge_replacement_socket_stays_connected() {
+    let bridge = Arc::new(BlenderBridge::start(0, None, Arc::new(|_| {})).unwrap());
+    let port = bridge.port();
+    let token = bridge.token_hex_for_tests();
+
+    // First valid socket connects.
+    let sock1 = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+        .await
+        .unwrap();
+    let (r1, mut w1) = sock1.into_split();
+    let mut rd1 = BufReader::new(r1);
+    w1.write_all(format!("{{\"type\":\"auth\",\"token\":\"{token}\"}}\n").as_bytes())
+        .await
+        .unwrap();
+    let mut line = String::new();
+    rd1.read_line(&mut line).await.unwrap();
+    assert!(line.contains("auth_ok"));
+    assert!(bridge.is_connected());
+
+    // Second valid socket replaces it before the first finishes exiting.
+    let sock2 = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+        .await
+        .unwrap();
+    let (r2, mut w2) = sock2.into_split();
+    let mut rd2 = BufReader::new(r2);
+    w2.write_all(format!("{{\"type\":\"auth\",\"token\":\"{token}\"}}\n").as_bytes())
+        .await
+        .unwrap();
+    line.clear();
+    rd2.read_line(&mut line).await.unwrap();
+    assert!(line.contains("auth_ok"));
+
+    // Wait for sock1 to be dropped and verify sock2 remains connected and receives commands.
+    drop(w1);
+    drop(rd1);
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert!(bridge.is_connected());
+
+    bridge.send_nav_delta(BlenderNavKind::Orbit, 7, -3);
+    line.clear();
+    tokio::time::timeout(Duration::from_secs(2), rd2.read_line(&mut line))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(line.contains("\"orbit\"") && line.contains("\"a\":7"));
+
+    bridge.stop();
+}

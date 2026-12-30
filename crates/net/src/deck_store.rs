@@ -172,12 +172,15 @@ impl DeckStore {
             let risky = deck_requires_approval(&deck);
             deck.approved = !risky;
 
-            // Ensure unique deck id on import instead of silently overwriting.
+            // Ensure unique deck id on import without truncating away the suffix
+            // (which would loop forever on 32-char duplicate IDs).
             let base_id = deck.id.clone();
             let mut suffix = 2u32;
             while next.decks.iter().any(|d| d.id == deck.id) {
-                let candidate = format!("{base_id}-{suffix}");
-                deck.id = candidate.chars().take(32).collect();
+                let tail = format!("-{suffix}");
+                let keep = 32usize.saturating_sub(tail.len());
+                let prefix: String = base_id.chars().take(keep).collect();
+                deck.id = format!("{prefix}{tail}");
                 suffix += 1;
             }
 
@@ -652,5 +655,25 @@ mod tests {
         assert!(store.approve_deck("custom-launch").unwrap());
         let (approved_after, _) = store.find_control("custom-launch", "open_docs").unwrap();
         assert!(approved_after);
+    }
+
+    #[test]
+    fn duplicate_max_len_deck_id_does_not_hang() {
+        let mut store = DeckStore::in_memory();
+        let max_id = "a".repeat(32);
+        let raw = format!(
+            r#"{{
+                "id": "{max_id}",
+                "name": "MaxId",
+                "approved": true,
+                "controls": []
+            }}"#
+        );
+        let first = store.import_json(&raw).unwrap();
+        assert_eq!(first.imported_ids[0], max_id);
+        let second = store.import_json(&raw).unwrap();
+        assert_ne!(second.imported_ids[0], max_id);
+        assert!(second.imported_ids[0].len() <= 32);
+        assert!(second.imported_ids[0].ends_with("-2"));
     }
 }

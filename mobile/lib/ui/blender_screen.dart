@@ -10,6 +10,13 @@ import 'deck_controls.dart';
 import 'pad_motif.dart';
 import 'tactile.dart';
 
+/// Monotonic across tab switches so re-mounting BlenderScreen never sends
+/// stale `epoch <= closed_epoch` datagrams to the PC's trackers.
+int _nextBlOrbitEpoch = 1;
+int _nextBlPanEpoch = 1;
+int _nextBlZoomEpoch = 1;
+int _nextBlXformEpoch = 1;
+
 enum _BlTab { object, edit, sculpt, anim }
 
 enum _PadNavMode { orbit, pan, zoom }
@@ -62,21 +69,21 @@ class _BlenderScreenState extends State<BlenderScreen> {
   double? _prevPinchDist;
 
   // Independent running-total trackers so Orbit, Pan, Zoom, and Transform never collide.
-  int _orbitEpoch = 1;
+  int _orbitEpoch = _nextBlOrbitEpoch;
   int _orbitSeq = 0;
   double _orbitA = 0;
   double _orbitB = 0;
 
-  int _panEpoch = 1;
+  int _panEpoch = _nextBlPanEpoch;
   int _panSeq = 0;
   double _panA = 0;
   double _panB = 0;
 
-  int _zoomEpoch = 1;
+  int _zoomEpoch = _nextBlZoomEpoch;
   int _zoomSeq = 0;
   double _zoomA = 0;
 
-  int _xformEpoch = 1;
+  int _xformEpoch = _nextBlXformEpoch;
   int _xformSeq = 0;
   double _xformA = 0;
   double _xformB = 0;
@@ -90,7 +97,7 @@ class _BlenderScreenState extends State<BlenderScreen> {
   @override
   void initState() {
     super.initState();
-    _syncTabFromState(widget.state);
+    _syncTabFromState(widget.state, notify: false);
   }
 
   @override
@@ -108,11 +115,15 @@ class _BlenderScreenState extends State<BlenderScreen> {
     if (_transformDragging) {
       _sendCmd(BlCmd.transformCancel, 0, 0);
       _transformDragging = false;
+      _xformEpoch = ++_nextBlXformEpoch;
     }
+    _orbitEpoch = ++_nextBlOrbitEpoch;
+    _panEpoch = ++_nextBlPanEpoch;
+    _zoomEpoch = ++_nextBlZoomEpoch;
     super.dispose();
   }
 
-  void _syncTabFromState(BlenderState st) {
+  void _syncTabFromState(BlenderState st, {bool notify = true}) {
     if (!st.connected) return;
     final next = st.isAnimWorkspace
         ? _BlTab.anim
@@ -122,7 +133,11 @@ class _BlenderScreenState extends State<BlenderScreen> {
             _ => _BlTab.object,
           };
     if (next != _tab) {
-      setState(() => _tab = next);
+      if (notify) {
+        setState(() => _tab = next);
+      } else {
+        _tab = next;
+      }
     }
   }
 
@@ -204,16 +219,16 @@ class _BlenderScreenState extends State<BlenderScreen> {
       if (_transformDragging) {
         _sendCmd(BlCmd.transformCancel, 0, 0);
         _transformDragging = false;
-        _xformEpoch += 1;
+        _xformEpoch = ++_nextBlXformEpoch;
         setState(() {});
       }
       _prevPinchDist = _pinchDistance();
       _lastTwoCenter = _twoCenter();
-      _panEpoch += 1;
+      _panEpoch = ++_nextBlPanEpoch;
       _panSeq = 0;
       _panA = 0;
       _panB = 0;
-      _zoomEpoch += 1;
+      _zoomEpoch = ++_nextBlZoomEpoch;
       _zoomSeq = 0;
       _zoomA = 0;
     }
@@ -303,12 +318,12 @@ class _BlenderScreenState extends State<BlenderScreen> {
     if (_transformDragging) {
       _sendCmd(cancelled ? BlCmd.transformCancel : BlCmd.transformEnd, 0, 0);
       _transformDragging = false;
-      _xformEpoch += 1;
+      _xformEpoch = ++_nextBlXformEpoch;
       setState(() {});
     }
-    _orbitEpoch += 1;
-    _panEpoch += 1;
-    _zoomEpoch += 1;
+    _orbitEpoch = ++_nextBlOrbitEpoch;
+    _panEpoch = ++_nextBlPanEpoch;
+    _zoomEpoch = ++_nextBlZoomEpoch;
     _orbitSeq = 0;
     _panSeq = 0;
     _zoomSeq = 0;

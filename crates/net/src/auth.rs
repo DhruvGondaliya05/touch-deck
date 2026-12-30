@@ -62,6 +62,9 @@ impl RateLimiter {
 
     /// Record a failed attempt; returns `true` if this IP is now locked out.
     pub fn record_failure(&mut self, ip: IpAddr, now: Instant) -> bool {
+        if self.entries.len() >= 256 {
+            self.prune(now);
+        }
         let state = self.entries.entry(ip).or_insert(FailureState {
             failures: 0,
             first_failure: now,
@@ -77,6 +80,20 @@ impl RateLimiter {
             return true;
         }
         false
+    }
+
+    pub fn prune(&mut self, now: Instant) {
+        let win = self.window;
+        self.entries.retain(|_, s| {
+            let locked = s.locked_until.map(|u| now < u).unwrap_or(false);
+            let recent = now.duration_since(s.first_failure) <= win;
+            locked || recent
+        });
+        if self.entries.len() > 1024 {
+            // Drop unlocked entries first if flooded by distinct IPs.
+            self.entries
+                .retain(|_, s| s.locked_until.map(|u| now < u).unwrap_or(false));
+        }
     }
 
     pub fn record_success(&mut self, ip: IpAddr) {
@@ -101,5 +118,27 @@ mod tests {
         assert!(limiter.record_failure(ip, t0));
         assert!(limiter.is_blocked(ip, t0 + Duration::from_secs(10)));
         assert!(!limiter.is_blocked(ip, t0 + Duration::from_secs(31)));
+    }
+
+    #[test]
+    fn rate_limiter_prunes_expired_entries_and_keeps_active_lockouts() {
+        let t0 = Instant::now();
+        let mut limiter = RateLimiter::new(2, Duration::from_secs(60), Duration::from_secs(120));
+        let stale_ip = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1));
+        let locked_ip = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2));
+
+        assert!(!limiter.record_failure(stale_ip, t0));
+        assert!(!limiter.record_failure(locked_ip, t0));
+        assert!(limiter.record_failure(locked_ip, t0));
+
+        // Fill with enough expired distinct IPs to trigger automatic pruning.
+        for i in 3u8..=255 {
+            limiter.record_failure(IpAddr::V4(Ipv4Addr::new(10, 0, 1, i)), t0);
+        }
+        let later = t0 + Duration::from_secs(90);
+        limiter.prune(later);
+        assert_eq!(limiter.entries.len(), 1);
+        assert!(!limiter.is_blocked(stale_ip, later));
+        assert!(limiter.is_blocked(locked_ip, later));
     }
 }

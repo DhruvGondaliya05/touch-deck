@@ -114,6 +114,7 @@ struct SharedState<B: InputBackend + Send + 'static> {
     client_active: AtomicBool,
     pairing_open: Arc<AtomicBool>,
     shutdown: AtomicBool,
+    active_session_gen: AtomicU64,
     disconnect_notify: Notify,
     stop_notify: Notify,
     trust_store: Arc<Mutex<TrustStore>>,
@@ -280,6 +281,7 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
             client_active: AtomicBool::new(false),
             pairing_open,
             shutdown: AtomicBool::new(false),
+            active_session_gen: AtomicU64::new(0),
             disconnect_notify: Notify::new(),
             stop_notify: Notify::new(),
             trust_store: trust_arc,
@@ -661,6 +663,9 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
     }
 
     pub fn disconnect_client(&self) {
+        self.shared
+            .active_session_gen
+            .fetch_add(1, Ordering::SeqCst);
         self.shared.release_all_now();
         self.shared.disconnect_notify.notify_waiters();
     }
@@ -922,6 +927,10 @@ async fn handle_connection<B: InputBackend + Send + 'static>(
             return;
         }
         Err(_) => {
+            let _ = shared
+                .rate_limiter
+                .lock()
+                .map(|mut rl| rl.record_failure(peer_ip, Instant::now()));
             if let Ok(mut tel) = shared.telemetry.lock() {
                 tel.malformed_dropped += 1;
             }
@@ -1184,11 +1193,31 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
     phone_fp_hex: String,
     peer_addr: SocketAddr,
 ) {
+    let my_session_gen = shared.active_session_gen.fetch_add(1, Ordering::SeqCst) + 1;
+
     if let Ok(mut tracker) = shared.tracker.lock() {
         tracker.reset();
     }
     if let Ok(mut stracker) = shared.scroll_tracker.lock() {
         stracker.reset();
+    }
+    if let Ok(mut tr) = shared.blender_orbit_tracker.lock() {
+        tr.reset();
+    }
+    if let Ok(mut tr) = shared.blender_pan_tracker.lock() {
+        tr.reset();
+    }
+    if let Ok(mut tr) = shared.blender_zoom_tracker.lock() {
+        tr.reset();
+    }
+    if let Ok(mut tr) = shared.blender_xform_tracker.lock() {
+        tr.reset();
+    }
+    if let Ok(mut seq) = shared.gamepad_seq.lock() {
+        *seq = None;
+    }
+    if let Ok(mut live) = shared.gamepad_live.lock() {
+        *live = LiveGamepadSnapshot::default();
     }
     if let Ok(mut fp) = shared.active_client_fp.lock() {
         *fp = Some(phone_fp_hex.clone());
@@ -1254,6 +1283,9 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
         if let Ok((_send, mut recv)) = ev_conn.accept_bi().await {
             let mut buf = [0u8; MAX_CONTROL_FRAME_LEN];
             while let Ok(len) = read_framed(&mut recv, &mut buf).await {
+                if ev_shared.active_session_gen.load(Ordering::SeqCst) != my_session_gen {
+                    break;
+                }
                 match decode_event_frame(&buf[..len]) {
                     Ok(EventFrame::PointerEnd(end)) => {
                         let t_recv = ev_shared.now_us();
@@ -1380,6 +1412,9 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
     let dg_task = tokio::spawn(async move {
         let mut count: u64 = 0;
         while let Ok(datagram) = dg_conn.read_datagram().await {
+            if dg_shared.active_session_gen.load(Ordering::SeqCst) != my_session_gen {
+                break;
+            }
             if datagram.len() > MAX_DATAGRAM_LEN {
                 if let Ok(mut tel) = dg_shared.telemetry.lock() {
                     tel.malformed_dropped += 1;
@@ -1517,6 +1552,9 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
         let mut last_sent = RumbleState::default();
         loop {
             tick.tick().await;
+            if rumble_shared.active_session_gen.load(Ordering::SeqCst) != my_session_gen {
+                break;
+            }
             let next = if rumble_shared.paused.load(Ordering::Relaxed) {
                 if last_sent != RumbleState::default() {
                     Some(RumbleState::default())
@@ -1553,6 +1591,11 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
     // Heartbeat watchdog + manual disconnect / revoke / stop listener.
     let mut tick = tokio::time::interval(WATCHDOG_INTERVAL);
     loop {
+        if shared.active_session_gen.load(Ordering::SeqCst) != my_session_gen
+            || shared.shutdown.load(Ordering::SeqCst)
+        {
+            break;
+        }
         tokio::select! {
             _ = tick.tick() => {
                 let stale = last_hb
@@ -1646,6 +1689,12 @@ fn apply_gamepad_state<B: InputBackend + Send + 'static>(
 fn cleanup_client<B: InputBackend + Send + 'static>(shared: &Arc<SharedState<B>>) {
     shared.seq_cancel_gen.fetch_add(1, Ordering::SeqCst);
     shared.release_all_now();
+    if let Ok(mut seq) = shared.gamepad_seq.lock() {
+        *seq = None;
+    }
+    if let Ok(mut live) = shared.gamepad_live.lock() {
+        *live = LiveGamepadSnapshot::default();
+    }
     if let Ok(g) = shared.blender_bridge.lock()
         && let Some(ref br) = *g
     {
@@ -1724,7 +1773,8 @@ fn handle_deck_trigger<B: InputBackend + Send + 'static>(
                     if seq_shared.seq_cancel_gen.load(Ordering::SeqCst) != cancel_gen
                         || seq_shared.paused.load(Ordering::Relaxed)
                     {
-                        seq_shared.release_all_now();
+                        // Do NOT call release_all_now() late here: pause/disconnect
+                        // already released everything immediately when cancelling.
                         break;
                     }
                     if let Ok(mut backend) = seq_shared.backend.lock() {

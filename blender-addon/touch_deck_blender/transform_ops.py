@@ -194,21 +194,30 @@ class TransformSession:
 
         if not self.is_active():
             return False
-        for obj, verts in self._edit_snapshots:
-            if obj.data is not None and obj.mode == "EDIT":
-                bm = bmesh.from_edit_mesh(obj.data)
-                bm.verts.ensure_lookup_table()
-                for idx, orig in verts:
-                    bm.verts[idx].co = orig.copy()
-                bmesh.update_edit_mesh(obj.data)
-        for obj, loc0, eul0, quat0, scale0 in self._obj_snapshots:
-            obj.location = loc0.copy()
-            obj.rotation_euler = eul0.copy()
-            obj.rotation_quaternion = quat0.copy()
-            obj.scale = scale0.copy()
-        self.kind = ""
-        self._obj_snapshots = []
-        self._edit_snapshots = []
-        self.total_a = 0.0
-        self.total_b = 0.0
+        try:
+            for obj, verts in self._edit_snapshots:
+                try:
+                    if obj.data is not None and obj.mode == "EDIT":
+                        bm = bmesh.from_edit_mesh(obj.data)
+                        bm.verts.ensure_lookup_table()
+                        for idx, orig in verts:
+                            if idx < len(bm.verts):
+                                bm.verts[idx].co = orig.copy()
+                        bmesh.update_edit_mesh(obj.data)
+                except Exception:
+                    continue
+            for obj, loc0, eul0, quat0, scale0 in self._obj_snapshots:
+                try:
+                    obj.location = loc0.copy()
+                    obj.rotation_euler = eul0.copy()
+                    obj.rotation_quaternion = quat0.copy()
+                    obj.scale = scale0.copy()
+                except Exception:
+                    continue
+        finally:
+            self.kind = ""
+            self._obj_snapshots = []
+            self._edit_snapshots = []
+            self.total_a = 0.0
+            self.total_b = 0.0
         return True

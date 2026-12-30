@@ -145,4 +145,68 @@ void main() {
 
     expect(navEvents, ['${BlNavKind.zoom}:1:15:0', '${BlNavKind.zoom}:2:30:0']);
   });
+
+  testWidgets('Remounting BlenderScreen advances orbit epoch monotonically', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final epochs = <int>[];
+    final palette = TouchDeckTheme.paletteFor(
+      TouchDeckThemeId.fieldStudio,
+      Brightness.dark,
+    );
+
+    Widget screen(Key key) => MaterialApp(
+      theme: TouchDeckTheme.dark(id: TouchDeckThemeId.fieldStudio),
+      home: Scaffold(
+        body: SafeArea(
+          child: BlenderScreen(
+            key: key,
+            pcName: 'THUNDER',
+            palette: palette,
+            state: const BlenderState(
+              connected: true,
+              version: '5.2.0 LTS',
+              mode: 'OBJECT',
+            ),
+            rttMedianUs: 8100,
+            haptics: false,
+            onBackToHome: () {},
+            onSwitchToTrackpad: () {},
+            onToggleOrientation: (_) {},
+            onNavOverride: (k, e, s, a, b) {
+              if (k == BlNavKind.orbit) epochs.add(e);
+            },
+            onCmdOverride: (_, _, _) {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(screen(const ValueKey('bl-1')));
+    await tester.pumpAndSettle();
+    final c1 = tester.getCenter(find.text('3D Viewport'));
+    final g1 = await tester.startGesture(c1);
+    await g1.moveBy(const Offset(12, 0));
+    await g1.up();
+    await tester.pump();
+    expect(epochs, isNotEmpty);
+    final firstEpoch = epochs.last;
+
+    // Simulate switching away and back (new State mount).
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(screen(const ValueKey('bl-2')));
+    await tester.pumpAndSettle();
+    epochs.clear();
+    final c2 = tester.getCenter(find.text('3D Viewport'));
+    final g2 = await tester.startGesture(c2);
+    await g2.moveBy(const Offset(12, 0));
+    await g2.up();
+    await tester.pump();
+    expect(epochs, isNotEmpty);
+    expect(epochs.first, greaterThan(firstEpoch));
+  });
 }

@@ -6,14 +6,20 @@ use hotkey::HotkeyHandle;
 use serde::Serialize;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{Manager, RunEvent, State};
+use tauri::{
+    Manager, RunEvent, State, WindowEvent,
+    menu::{MenuBuilder, MenuItemBuilder},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+};
 use tokio::runtime::Runtime;
 use touch_deck_input::{WindowsInputBackend, create_default_gamepad_backend};
 use touch_deck_net::{
-    BlenderBridge, DEFAULT_BLENDER_BRIDGE_PORT, DEFAULT_PORT, DeckStore, ImportDecksResult,
-    MdnsAdvertiser, PairedDevice, ServerMetrics, TouchDeckServer, TrustStore, candidate_bind_ips,
-    load_or_create_pc_identity, preferred_local_ipv4,
+    BlenderBridge, ConnectionDoctorReport, DEFAULT_BLENDER_BRIDGE_PORT, DEFAULT_PORT, DeckStore,
+    DoctorContext, ImportDecksResult, MdnsAdvertiser, PairedDevice, ServerMetrics, TouchDeckServer,
+    TrustStore, candidate_bind_ips, load_or_create_pc_identity, preferred_local_ipv4,
+    run_pc_connection_doctor,
 };
 use touch_deck_protocol::DeckBundle;
 
@@ -572,8 +578,33 @@ fn refresh_gamepad_driver(state: State<'_, AppState>) -> DesktopStatus {
 }
 
 #[tauri::command]
-fn open_blender_addon_folder() -> Result<String, String> {
+async fn run_connection_doctor(
+    state: State<'_, AppState>,
+) -> Result<ConnectionDoctorReport, String> {
+    let st = state.status();
+    let ctx = DoctorContext {
+        server_running: st.running,
+        bind_addr: st.bind_addr,
+        client_connected: st.connected,
+        mdns_active: st.mdns_active,
+        mdns_error: st.mdns_error,
+        hotkey_registered: st.hotkey_registered,
+        blender_connected: st.blender_connected,
+        blender_port: st.blender_port,
+        gamepad_driver_status: st.gamepad_driver_status,
+    };
+    tauri::async_runtime::spawn_blocking(move || run_pc_connection_doctor(&ctx))
+        .await
+        .map_err(|e| format!("Connection Doctor task failed: {e}"))
+}
+
+#[tauri::command]
+fn open_blender_addon_folder(app: tauri::AppHandle) -> Result<String, String> {
     let mut candidates = Vec::new();
+    if let Ok(res_dir) = app.path().resource_dir() {
+        candidates.push(res_dir.join("blender-addon"));
+        candidates.push(res_dir);
+    }
     if let Ok(exe) = std::env::current_exe() {
         for anc in exe.ancestors().take(5) {
             candidates.push(anc.join("blender-addon").join("dist"));
@@ -586,7 +617,7 @@ fn open_blender_addon_folder() -> Result<String, String> {
     }
     let found = candidates
         .into_iter()
-        .find(|p| p.is_dir())
+        .find(|p| p.join("touch_deck_blender-0.3.0.zip").is_file() || p.is_dir())
         .ok_or_else(|| "Could not locate blender-addon folder.".to_string())?;
     let _ = std::process::Command::new("explorer.exe")
         .arg(&found)
@@ -626,6 +657,11 @@ pub fn run() {
         }
     }));
 
+    let quitting = Arc::new(AtomicBool::new(false));
+    let quitting_for_win = Arc::clone(&quitting);
+    let quitting_for_menu = Arc::clone(&quitting);
+    let quitting_for_run = Arc::clone(&quitting);
+
     let app = tauri::Builder::default()
         .setup(move |app| {
             let data_dir = app
@@ -661,7 +697,68 @@ pub fn run() {
             // Auto-start on the primary local IPv4 so paired phones can reconnect immediately.
             let _ = state.start_server_on(preferred_local_ipv4());
             app.manage(state);
+
+            // System tray: Show window, Pause/Resume input, Quit cleanly.
+            let show_item = MenuItemBuilder::with_id("show", "Show Touch Deck").build(app)?;
+            let pause_item =
+                MenuItemBuilder::with_id("pause", "Pause / Resume input").build(app)?;
+            let quit_item = MenuItemBuilder::with_id("quit", "Quit Touch Deck").build(app)?;
+            let tray_menu = MenuBuilder::new(app)
+                .items(&[&show_item, &pause_item, &quit_item])
+                .build()?;
+            let mut tray = TrayIconBuilder::new()
+                .tooltip("Touch Deck v1.0.0")
+                .menu(&tray_menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(move |app_handle, ev| match ev.id().as_ref() {
+                    "show" => {
+                        if let Some(w) = app_handle.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.unminimize();
+                            let _ = w.set_focus();
+                        }
+                    }
+                    "pause" => {
+                        let st: State<'_, AppState> = app_handle.state();
+                        if let Ok(guard) = st.server.lock()
+                            && let Some(srv) = guard.as_ref()
+                        {
+                            srv.set_paused(!srv.is_paused());
+                        }
+                    }
+                    "quit" => {
+                        quitting_for_menu.store(true, Ordering::SeqCst);
+                        app_handle.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, ev| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = ev
+                        && let Some(w) = tray.app_handle().get_webview_window("main")
+                    {
+                        let _ = w.show();
+                        let _ = w.unminimize();
+                        let _ = w.set_focus();
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            let _tray = tray.build(app)?;
             Ok(())
+        })
+        .on_window_event(move |window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && !quitting_for_win.load(Ordering::SeqCst)
+            {
+                // Keep Touch Deck running in the tray; Quit releases all keys cleanly.
+                api.prevent_close();
+                let _ = window.hide();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             list_local_ips,
@@ -687,12 +784,19 @@ pub fn run() {
             refresh_gamepad_driver,
             get_gamepad_live,
             test_gamepad_rumble,
+            run_connection_doctor,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Touch Deck desktop application");
 
-    app.run(|app_handle, event| {
-        if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
+    app.run(move |app_handle, event| {
+        if let RunEvent::ExitRequested { api, .. } = &event
+            && !quitting_for_run.load(Ordering::SeqCst)
+        {
+            api.prevent_exit();
+            return;
+        }
+        if matches!(event, RunEvent::Exit) {
             let state: State<'_, AppState> = app_handle.state();
             state.watcher.stop();
             if let Ok(g) = state.blender_bridge.lock()

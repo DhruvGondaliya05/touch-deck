@@ -5,9 +5,12 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import java.net.Inet4Address
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -47,6 +50,7 @@ class MainActivity : FlutterActivity() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var nsdManager: NsdManager? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
+    private var lastMdnsErrorCode: Int? = null
 
     // Tilt steering sensor (only registered while Gamepad Tilt Steering is active).
     private var sensorManager: SensorManager? = null
@@ -207,6 +211,9 @@ class MainActivity : FlutterActivity() {
                     stopRumbleImmediate()
                     result.success(null)
                 }
+                "getNetworkInfo" -> {
+                    result.success(readNetworkInfo())
+                }
                 "getTouchProbeStats" -> {
                     val avgMs = if (intervalCount > 0) {
                         sumIntervalMs.toDouble() / intervalCount.toDouble()
@@ -283,10 +290,13 @@ class MainActivity : FlutterActivity() {
         val mgr = nsdManager ?: return
         val listener = object : NsdManager.DiscoveryListener {
             override fun onStartDiscoveryFailed(serviceType: String?, errorCode: Int) {
+                lastMdnsErrorCode = errorCode
                 discoveryListener = null
             }
             override fun onStopDiscoveryFailed(serviceType: String?, errorCode: Int) {}
-            override fun onDiscoveryStarted(serviceType: String?) {}
+            override fun onDiscoveryStarted(serviceType: String?) {
+                lastMdnsErrorCode = null
+            }
             override fun onDiscoveryStopped(serviceType: String?) {}
             override fun onServiceLost(serviceInfo: NsdServiceInfo?) {}
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
@@ -319,8 +329,44 @@ class MainActivity : FlutterActivity() {
             mgr.discoverServices(mdnsType, NsdManager.PROTOCOL_DNS_SD, listener)
             discoveryListener = listener
         } catch (_: Exception) {
+            lastMdnsErrorCode = -1
             discoveryListener = null
         }
+    }
+
+    private fun readNetworkInfo(): Map<String, Any?> {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val wifiEnabled = try {
+            wifi?.isWifiEnabled ?: false
+        } catch (_: Exception) {
+            false
+        }
+        var onWifi = false
+        var onCellular = false
+        var ipv4: String? = null
+        var prefixLen: Int? = null
+
+        val active = cm?.activeNetwork
+        if (active != null) {
+            val caps = cm.getNetworkCapabilities(active)
+            onWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            onCellular = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+            val links = cm.getLinkProperties(active)
+            val addr = links?.linkAddresses?.firstOrNull {
+                it.address is Inet4Address && !it.address.isLoopbackAddress
+            }
+            ipv4 = addr?.address?.hostAddress
+            prefixLen = addr?.prefixLength
+        }
+        return mapOf(
+            "wifiEnabled" to wifiEnabled,
+            "onWifi" to onWifi,
+            "onCellular" to onCellular,
+            "ipv4" to ipv4,
+            "prefixLen" to prefixLen,
+            "mdnsErrorCode" to lastMdnsErrorCode,
+        )
     }
 
     private fun stopMdns() {

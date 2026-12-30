@@ -349,7 +349,14 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
         let session = PairingSession::start(Instant::now(), ttl)?;
         let tok_hex = session.token_hex();
         let expires_in = session.remaining_secs(Instant::now());
-        let ips = vec![self.addr.ip().to_string()];
+        let ips = if self.addr.ip().is_unspecified() {
+            crate::net_info::list_local_ipv4s()
+                .into_iter()
+                .map(|ip| ip.to_string())
+                .collect()
+        } else {
+            vec![self.addr.ip().to_string()]
+        };
 
         let payload = QrPayload {
             v: PROTOCOL_VERSION,

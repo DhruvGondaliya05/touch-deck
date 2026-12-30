@@ -19,11 +19,21 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: Verify design tokens are in sync
+        run: node design/generate_tokens.mjs --check
+
+      - name: Syntax-check Blender extension Python files
+        run: python -m compileall -q blender-addon/touch_deck_blender
 
       - name: Install desktop frontend dependencies
         working-directory: desktop
@@ -39,10 +49,10 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Rust lint (clippy)
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --features touch-deck-input/vigem -- -D warnings
 
       - name: Rust tests
-        run: cargo test --workspace
+        run: cargo test --workspace --features touch-deck-input/vigem
 
   mobile:
     name: Mobile (Flutter Android ARM64)
@@ -87,7 +97,7 @@ jobs:
 
       - name: Check Dart formatting
         working-directory: mobile
-        run: dart format --output=none --set-exit-if-changed .
+        run: dart format --output=none --set-exit-if-changed lib test
 
       - name: Analyze Flutter project
         working-directory: mobile

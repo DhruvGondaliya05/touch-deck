@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { BrandMark } from "./BrandMark";
+import { ConnectionDoctor } from "./ConnectionDoctor";
 import { DeckEditor } from "./DeckEditor";
 import { GamepadTester } from "./GamepadTester";
 import {
@@ -512,7 +513,7 @@ export default function App() {
             </span>
           </button>
           <p className="limit-note">
-            Normal-permission mode: cannot control admin windows, UAC prompts, or the lock screen.
+            v1.0.0 · Normal-permission mode: cannot control admin windows, UAC prompts, or the lock screen.
           </p>
         </div>
       </aside>
@@ -612,9 +613,14 @@ export default function App() {
                         )}
                       </p>
                     </div>
-                    <button className="btn btn-outline btn-sm" type="button" onClick={() => setTab("settings")}>
-                      Settings
-                    </button>
+                    <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                      <button className="btn btn-outline btn-sm" type="button" onClick={() => setTab("settings")}>
+                        Doctor
+                      </button>
+                      <button className="btn btn-outline btn-sm" type="button" onClick={() => setTab("settings")}>
+                        Settings
+                      </button>
+                    </div>
                   </div>
                   {status.mdnsError && (
                     <p style={{ margin: 0, fontSize: 12, color: "var(--td-warn)" }}>
@@ -904,9 +910,12 @@ export default function App() {
                 </div>
               </section>
 
+              <ConnectionDoctor />
+
               <section className="panel">
                 <h2 className="section-title" style={{ fontSize: 17 }}>Known limits</h2>
                 <ul className="limits-list">
+                  <li>Closing this window keeps Touch Deck running in the system tray. Right-click the tray icon → <strong>Quit Touch Deck</strong> to stop and release all held keys.</li>
                   <li>Cannot control administrator windows, the UAC prompt, or the Windows lock screen from a normal-permission app.</li>
                   <li>Some competitive multiplayer games with anti-cheat systems reject virtual controllers. Touch Deck never bypasses anti-cheat checks.</li>
                   <li>Windows Firewall blocks local connections on “Public” Wi-Fi unless Touch Deck UDP port 47830 is allowed on your local subnet.</li>

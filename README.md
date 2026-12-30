@@ -1,48 +1,123 @@
 # Touch Deck
 
-Turn an Android phone into a low-delay wireless controller for a Windows PC over local Wi-Fi — trackpad, keyboard, media controls, custom decks, Blender controls, and gamepad with tilt steering.
+Turn an Android phone (Android 10+) into a low-latency, local Wi-Fi controller for a Windows 10/11 PC:
 
-No internet relay, no accounts, no cloud servers, no screen streaming, no analytics.
+- **Trackpad, Keyboard & Media** — smooth cursor control, double-tap-hold drag, two-finger scroll & right-click, pinch zoom, modifier keys, Unicode typing, and media/volume buttons.
+- **Custom Decks & PC Editor** — drag-and-drop buttons, dials, sliders, and toggles with safe shortcut recording, auto-switching per active PC app, JSON import/export, and approval gates for launch actions.
+- **Blender 5.2 LTS Control** — direct viewport Orbit, Pan, Zoom, Move/Rotate/Scale with axis locks & single undo step per gesture, sculpt brush dials, timeline wheel, and saved views over localhost (`127.0.0.1`).
+- **Virtual Xbox 360 Gamepad & Tilt Steering** — asymmetric Xbox 360 landscape layout, multitouch sticks/triggers/D-pad, editable positions, game vibration (rumble), rotation-sensor tilt steering, and a built-in PC Gamepad Tester.
+- **6 Curated Themes × Dark & Light** — *Field Studio* (default), *Monolith*, *Atelier Stone*, *Amber Console*, *Copper Workshop*, and *Ultraviolet Lab*.
 
-## Repository layout
+No internet relay, no cloud servers, no accounts, no screen streaming, no analytics.
+
+---
+
+## 5-Minute Setup (Install & Pair)
+
+### 1. Install on Windows 10/11
+1. Run `Touch Deck_1.0.0_x64-setup.exe`.
+   - Because v1.0 does not use a paid commercial code-signing certificate yet, Windows SmartScreen may show **“Windows protected your PC”**. Click **More info → Run anyway**.
+2. Approve the Windows administrator prompt during setup. The installer creates one scoped inbound Windows Firewall rule (`Touch Deck (UDP 47830)`) limited to your **local subnet only** (`LocalSubnet`), and removes it cleanly if you uninstall.
+3. Touch Deck opens ready on your Wi-Fi network. Closing the window minimizes it to the **system tray**; right-click the tray icon and choose **Quit Touch Deck** to stop the server and release all held keys.
+
+### 2. Install on Android (10+)
+1. Copy `app-release.apk` (ARM64) onto your phone and install it (allow installs from your browser/file manager if prompted).
+2. Connect your phone and PC to the **same home Wi-Fi network** (5 GHz recommended).
+
+### 3. Pair Once (Encrypted mTLS)
+1. On your Windows PC, click **Show pairing QR code** (valid for 2 minutes, single use).
+2. On your Android phone, tap **Scan QR Code** and point the camera at your PC screen.
+3. Verify the **6-digit code** matches on **both** screens, then click **Allow device** on the PC.
+4. Future reconnects work automatically over local Wi-Fi without scanning another QR code.
+
+---
+
+## Optional Add-Ons
+
+### Blender 5.2 LTS Bridge (`GPL-3.0-or-later`)
+1. On the PC app, open **Settings → Blender 5.2 Bridge → Open add-on folder** to reveal the bundled `touch_deck_blender-0.3.0.zip`.
+2. In Blender 5.2 LTS: **Edit → Preferences → Extensions → top-right ▾ → Install from Disk…** and select `touch_deck_blender-0.3.0.zip`.
+3. Enable **Touch Deck Bridge** — it connects strictly on `127.0.0.1` using a random 256-bit local token.
+
+### Xbox 360 Virtual Gamepad Driver (Windows)
+- Only needed if you use the **Gamepad** tab.
+- Download and install Microsoft-signed **ViGEmBus v1.22.0**: https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0
+- Note: ViGEmBus is archived upstream (no future driver updates), but remains Microsoft-signed and works on Windows 10/11. Touch Deck never bundles or silently installs system drivers.
+- After installing, open **Touch Deck PC → Gamepad Tester** (or **Settings → Check driver**).
+
+---
+
+## Troubleshooting & Connection Doctor
+
+If your phone cannot connect, tap **Run Connection Doctor** right inside the error banner on your phone, or open **Settings → Connection Doctor** on your PC. Both checks are read-only and never share passwords, tokens, keys, or typed text.
+
+Common causes and fixes:
+- **Phone on mobile data or different Wi-Fi:** Join both devices to the same home router (avoid Guest Wi-Fi).
+- **Windows “Public” Wi-Fi / Firewall blocking UDP 47830:** Re-run the Touch Deck v1.0 installer or allow inbound UDP port `47830` on `LocalSubnet` in Windows Defender Firewall.
+- **Guest, hotel, or college Wi-Fi:** Many public routers block devices from talking directly (AP/client isolation). Turn on a **phone hotspot** and connect your PC to it as a fallback.
+- **Multiple network adapters (WSL / VPN / USB tethering):** Open PC **Settings → Local Wi-Fi server** and make sure the Wi-Fi adapter IPv4 address is selected.
+
+---
+
+## Known Limits & Privacy
+
+- **Cannot control admin/UAC/lock screen:** Running as a normal-permission app means Touch Deck cannot interact with elevated administrator windows, UAC prompts, or the Windows lock screen.
+- **Anti-cheat games:** Competitive multiplayer games with anti-cheat systems may reject virtual controllers. Touch Deck never bypasses anti-cheat checks.
+- **Stuck-key safety:** Heartbeats run every `500 ms`. After `1.5 s` of silence, Pause (`Ctrl + Alt + Shift + P`), Disconnect, or Revoke, all held keys, mouse buttons, and gamepad controls are released immediately.
+- **Privacy:** Typed text and pressed keys are never logged or sent anywhere. Private keys are protected by Windows DPAPI (PC) and AndroidKeyStore AES-256-GCM (phone).
+
+---
+
+## Repository Layout
 
 | Folder | Purpose |
 |---|---|
-| `crates/protocol` | Shared message types, encoding, and protocol versioning |
-| `crates/net` | Shared QUIC networking, pairing, and trust store |
-| `crates/input` | Input backend trait, fake backend for tests, and future Windows backend |
-| `desktop/` | Windows PC app (Tauri 2 + React + TypeScript + Rust) |
-| `mobile/` | Android phone app (Flutter, Android 10+ / API 29+) |
-| `blender-addon/` | Blender 5.2 LTS Python add-on (planned for Milestone 6, GPL-3.0-or-later) |
-| `design/` | Design tokens and mockups (planned for Milestone 3) |
-| `docs/` | Plain-English milestone guides, decisions, and test checklists |
+| `crates/protocol` | Shared message types, binary codec, running-total tracker, and protocol versioning |
+| `crates/net` | Shared QUIC mTLS networking, pairing, trust store, deck store, Blender bridge, and PC Connection Doctor |
+| `crates/input` | Input backend trait, Windows `SendInput` backend, ViGEmBus gamepad adapter, and fake test backends |
+| `crates/mobile-ffi` | `flutter_rust_bridge` API shared with Android |
+| `desktop/` | Windows PC app (Tauri 2 + React + TypeScript + NSIS installer hooks) |
+| `mobile/` | Android phone app (Flutter, Android 10+ / ARM64) |
+| `blender-addon/` | Blender 5.2 LTS Python extension (`GPL-3.0-or-later`) |
+| `design/` | `tokens.json`, token generator, icon generator, and approved mockups |
+| `docs/` | Plain-English milestone guides, architecture decisions, and real-device test checklists |
 
-## Current status
+---
 
-**Milestone 0 — Foundation:** Tools, design skills, repository layout, CI, and empty PC + Android apps.
-
-See [docs/learn/milestone-0.md](docs/learn/milestone-0.md) for a plain-English overview and [docs/test-checklists/milestone-0.md](docs/test-checklists/milestone-0.md) for how to test Milestone 0 on your PC and phone.
-
-## Quick checks
+## Building from Source
 
 ```powershell
-# Rust workspace
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+# 1. Design tokens
+node design/generate_tokens.mjs --check
 
-# Desktop (Tauri 2 frontend)
+# 2. Rust workspace (Windows with virtual gamepad backend)
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --features touch-deck-input/vigem -- -D warnings
+cargo test --workspace --features touch-deck-input/vigem
+
+# 3. Desktop frontend & NSIS installer
 cd desktop
 npm ci
 npm run typecheck
 npm run build
+npm run tauri build -- --bundles nsis
 
-# Mobile (Flutter Android)
+# 4. Android ARM64 native library & signed release APK
+#    First copy mobile/android/key.properties.example -> mobile/android/key.properties
+#    and point storeFile at your private upload keystore (kept outside git).
+cd ..
+cargo ndk -t arm64-v8a -o mobile/android/app/src/main/jniLibs build -p touch-deck-mobile-ffi --release
 cd mobile
-dart format --output=none --set-exit-if-changed .
+dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 flutter test
-flutter build apk --debug
+flutter build apk --release --target-platform android-arm64
 ```
 
-*License for the main Touch Deck project will be chosen before public release. The future `blender-addon/` will be licensed `GPL-3.0-or-later`.*
+---
+
+## License
+
+MIT License — Copyright (c) 2026 Dhruv Gondaliya.
+
+See [LICENSE](LICENSE) for full terms. The separate Blender extension inside `blender-addon/` is licensed under **GPL-3.0-or-later**.

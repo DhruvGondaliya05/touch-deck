@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'blender_models.dart';
+import 'connection_doctor.dart';
 import 'deck_models.dart';
 import 'design/tokens.dart';
 import 'pairing_store.dart';
@@ -895,6 +896,27 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     );
   }
 
+  Future<void> _openConnectionDoctor({bool canRetry = true}) async {
+    final net = await fetchPhoneNetworkInfo(_platform);
+    final targetAddr =
+        _showManual && _manualAddrController.text.trim().isNotEmpty
+        ? _manualAddrController.text.trim()
+        : (_mdnsAddr ?? _pairedPc?.lastAddr);
+    final report = diagnosePhoneConnection(
+      net: net,
+      targetAddr: targetAddr,
+      foundViaMdns: _mdnsAddr != null,
+      lastError: _error,
+    );
+    if (!mounted) return;
+    await showConnectionDoctorSheet(
+      context: context,
+      palette: _palette,
+      report: report,
+      onRetry: canRetry && _pairedPc != null ? _connectPaired : null,
+    );
+  }
+
   Widget _buildErrorBanner(TouchDeckPalette p) {
     if (_error == null) return const SizedBox.shrink();
     return Padding(
@@ -906,9 +928,41 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
           borderRadius: BorderRadius.circular(p.controlRadius),
           border: Border.all(color: p.danger),
         ),
-        child: Text(
-          _error!,
-          style: TextStyle(color: p.danger, fontFamily: p.bodyFont),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              _error!,
+              style: TextStyle(color: p.danger, fontFamily: p.bodyFont),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  minimumSize: const Size(48, 36),
+                ),
+                onPressed: () =>
+                    _openConnectionDoctor(canRetry: _pairedPc != null),
+                icon: Icon(
+                  Icons.troubleshoot_rounded,
+                  size: 17,
+                  color: p.signalText,
+                ),
+                label: Text(
+                  'Run Connection Doctor',
+                  style: TextStyle(
+                    color: p.signalText,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1286,6 +1340,13 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
               ),
             ),
             const SizedBox(height: 12),
+            TextButton(
+              onPressed: () => _openConnectionDoctor(canRetry: true),
+              child: Text(
+                'Run Connection Doctor',
+                style: TextStyle(color: p.signalText),
+              ),
+            ),
             TextButton(
               onPressed: () => setState(() => _showManual = !_showManual),
               child: Text(

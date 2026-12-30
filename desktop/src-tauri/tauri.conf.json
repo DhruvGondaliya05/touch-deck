@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Touch Deck",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "identifier": "com.touchdeck.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -25,13 +25,28 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis"],
+    "publisher": "Dhruv Gondaliya",
+    "copyright": "Copyright (c) 2026 Dhruv Gondaliya",
+    "shortDescription": "Low-latency local Wi-Fi controller for Windows PC",
+    "longDescription": "Turns an Android phone into a secure, low-latency trackpad, keyboard, custom deck, Blender 5.2 controller, and virtual Xbox 360 gamepad over local Wi-Fi.",
+    "resources": {
+      "../../blender-addon/dist/touch_deck_blender-0.3.0.zip": "blender-addon/touch_deck_blender-0.3.0.zip"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "./windows/hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "displayLanguageSelector": false
+      }
+    }
   }
 }

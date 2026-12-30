@@ -1,6 +1,6 @@
 [package]
 name = "touch-deck-desktop"
-version = "0.1.0"
+version = "1.0.0"
 description = "Touch Deck Windows desktop app"
 edition = "2024"
 
@@ -12,7 +12,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

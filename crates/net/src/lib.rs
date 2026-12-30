@@ -4,6 +4,7 @@ pub mod auth;
 pub mod blender_bridge;
 pub mod client;
 pub mod deck_store;
+pub mod doctor;
 pub mod identity;
 pub mod mdns;
 pub mod net_info;
@@ -18,6 +19,10 @@ pub use client::{
     TouchDeckClient,
 };
 pub use deck_store::{DeckApprovalSummary, DeckStore, ImportDecksResult, starter_deck_bundle};
+pub use doctor::{
+    ConnectionDoctorReport, DoctorCheck, DoctorContext, DoctorStatus, run_pc_connection_doctor,
+    same_subnet_24,
+};
 #[cfg(not(target_os = "android"))]
 pub use identity::load_or_create_pc_identity;
 pub use identity::{
@@ -26,7 +31,7 @@ pub use identity::{
 };
 #[cfg(not(target_os = "android"))]
 pub use mdns::{MDNS_SERVICE_TYPE, MdnsAdvertiser};
-pub use net_info::{candidate_bind_ips, preferred_local_ipv4};
+pub use net_info::{candidate_bind_ips, list_local_ipv4s, preferred_local_ipv4};
 pub use pairing::{PAIRING_TTL, PairingSession};
 pub use server::{
     DEFAULT_PORT, LaunchHandler, LiveGamepadSnapshot, PairingQrInfo, PendingApproval,

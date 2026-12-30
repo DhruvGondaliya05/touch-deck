@@ -32,8 +32,10 @@ jobs:
       - name: Verify design tokens are in sync
         run: node design/generate_tokens.mjs --check
 
-      - name: Syntax-check Blender extension Python files
-        run: python -m compileall -q blender-addon/touch_deck_blender
+      - name: Syntax-check and package Blender extension zip
+        run: |
+          python -m compileall -q blender-addon/touch_deck_blender
+          python blender-addon/build_zip.py
 
       - name: Install desktop frontend dependencies
         working-directory: desktop

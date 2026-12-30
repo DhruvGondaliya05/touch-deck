@@ -90,19 +90,22 @@ Common causes and fixes:
 # 1. Design tokens
 node design/generate_tokens.mjs --check
 
-# 2. Rust workspace (Windows with virtual gamepad backend)
+# 2. Package bundled Blender extension zip (required by Tauri bundle resources)
+python blender-addon/build_zip.py
+
+# 3. Rust workspace (Windows with virtual gamepad backend)
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --features touch-deck-input/vigem -- -D warnings
 cargo test --workspace --features touch-deck-input/vigem
 
-# 3. Desktop frontend & NSIS installer
+# 4. Desktop frontend & NSIS installer
 cd desktop
 npm ci
 npm run typecheck
 npm run build
 npm run tauri build -- --bundles nsis
 
-# 4. Android ARM64 native library & signed release APK
+# 5. Android ARM64 native library & signed release APK
 #    First copy mobile/android/key.properties.example -> mobile/android/key.properties
 #    and point storeFile at your private upload keystore (kept outside git).
 cd ..

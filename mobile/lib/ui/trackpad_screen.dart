@@ -9,6 +9,7 @@ import '../src/rust/api.dart' as rust;
 import 'keys.dart';
 import 'pad_motif.dart';
 import 'sheets.dart';
+import 'tactile.dart';
 
 /// Daily-use Touch Deck trackpad screen (Milestone 4, responsive Portrait + Landscape).
 class TrackpadScreen extends StatefulWidget {
@@ -531,48 +532,35 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
             child: SizedBox(
               width: 48,
               height: 48,
-              child: Material(
-                color: p.surface,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(p.buttonRadius),
-                  side: BorderSide(color: p.borderControl),
-                ),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(p.buttonRadius),
-                  onTap: () {
-                    _haptic();
-                    widget.onToggleOrientation(!isLandscape);
-                  },
-                  child: Icon(
-                    isLandscape
-                        ? Icons.stay_current_portrait_rounded
-                        : Icons.screen_rotation_rounded,
-                    size: 19,
-                    color: p.textPrimary,
-                  ),
+              child: TdKeyCap(
+                palette: p,
+                circle: true,
+                haptics: widget.settings.haptics,
+                onTap: () => widget.onToggleOrientation(!isLandscape),
+                child: Icon(
+                  isLandscape
+                      ? Icons.stay_current_portrait_rounded
+                      : Icons.screen_rotation_rounded,
+                  size: 19,
+                  color: p.textPrimary,
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
           SizedBox(
             width: 48,
             height: 48,
-            child: Material(
-              color: p.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(p.buttonRadius),
-                side: BorderSide(color: p.borderControl),
+            child: TdKeyCap(
+              palette: p,
+              circle: true,
+              haptics: widget.settings.haptics,
+              onTap: () => showSettingsSheet(
+                context: context,
+                initial: widget.settings,
+                onChanged: widget.onSettingsChanged,
               ),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(p.buttonRadius),
-                onTap: () => showSettingsSheet(
-                  context: context,
-                  initial: widget.settings,
-                  onChanged: widget.onSettingsChanged,
-                ),
-                child: Icon(Icons.tune_rounded, size: 20, color: p.textPrimary),
-              ),
+              child: Icon(Icons.tune_rounded, size: 20, color: p.textPrimary),
             ),
           ),
         ],
@@ -589,18 +577,21 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
         onPointerUp: (e) => _onPadUpOrCancel(e, cancelled: false),
         onPointerCancel: (e) => _onPadUpOrCancel(e, cancelled: true),
         child: Container(
-          decoration: BoxDecoration(
-            color: p.well,
-            borderRadius: BorderRadius.circular(p.panelRadius),
-            border: Border.all(
-              color: _isDragging ? p.signal : p.hairline,
-              width: _isDragging ? 1.8 : 1,
-            ),
+          decoration: TdDecor.well(
+            p,
+            radius: p.panelRadius,
+            borderColor: _isDragging ? p.signal : null,
+            borderWidth: _isDragging ? 1.8 : 1,
           ),
           clipBehavior: Clip.antiAlias,
           child: RepaintBoundary(
             child: CustomPaint(
               painter: PadMotifPainter(palette: p),
+              foregroundPainter: TdInnerRimPainter(
+                radius: p.panelRadius,
+                isDark: p.brightness == Brightness.dark,
+                recessed: true,
+              ),
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.all(18),
@@ -652,11 +643,7 @@ class _TrackpadScreenState extends State<TrackpadScreen> {
         onPointerUp: (_) => _onRailEnd(),
         onPointerCancel: (_) => _onRailEnd(),
         child: Container(
-          decoration: BoxDecoration(
-            color: p.well,
-            borderRadius: BorderRadius.circular(p.panelRadius),
-            border: Border.all(color: p.hairline),
-          ),
+          decoration: TdDecor.well(p, radius: p.panelRadius),
           padding: const EdgeInsets.symmetric(vertical: 14),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1144,10 +1131,17 @@ class _HoldMouseBtn extends StatelessWidget {
       onPointerCancel: (_) => onUp(),
       child: AnimatedContainer(
         duration: TouchDeckMetrics.pressDuration,
-        decoration: BoxDecoration(
-          color: active ? palette.signal : palette.key,
-          borderRadius: BorderRadius.circular(palette.controlRadius),
-          border: Border.all(color: active ? palette.signal : palette.hairline),
+        curve: TouchDeckMetrics.motionCurve,
+        transform: Matrix4.translationValues(
+          0,
+          active ? (palette.keyLip > 0 ? 2.0 : 1.0) : 0.0,
+          0,
+        ),
+        decoration: TdDecor.key(
+          palette,
+          active: active,
+          pressed: active,
+          radius: palette.controlRadius,
         ),
         alignment: Alignment.center,
         child: Text(
@@ -1156,7 +1150,7 @@ class _HoldMouseBtn extends StatelessWidget {
             fontFamily: palette.bodyFont,
             fontSize: 13.5,
             fontWeight: FontWeight.w600,
-            color: active ? palette.onSignal : palette.textSecondary,
+            color: active ? palette.onSignal : palette.textPrimary,
           ),
         ),
       ),
@@ -1189,43 +1183,38 @@ class _ModKey extends StatelessWidget {
     return Expanded(
       child: SizedBox(
         height: 52,
-        child: Material(
-          color: active ? palette.signal : palette.key,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radius),
-            side: BorderSide(color: active ? palette.signal : palette.hairline),
-          ),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(radius),
-            onTap: onTap,
-            onLongPress: onLongPress,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontFamily: palette.bodyFont,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    height: 1.05,
-                    color: active ? palette.onSignal : palette.textPrimary,
-                  ),
+        child: TdKeyCap(
+          palette: palette,
+          active: active,
+          radius: radius,
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontFamily: palette.bodyFont,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  height: 1.05,
+                  color: active ? palette.onSignal : palette.textPrimary,
                 ),
-                Text(
-                  sub,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontFamily: palette.monoFont,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    height: 1.1,
-                    color: active ? palette.onSignal : palette.textSecondary,
-                  ),
+              ),
+              Text(
+                sub,
+                maxLines: 1,
+                style: TextStyle(
+                  fontFamily: palette.monoFont,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  height: 1.1,
+                  color: active ? palette.onSignal : palette.textSecondary,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -1255,46 +1244,37 @@ class _QuickBtn extends StatelessWidget {
     final hasLabel = label != null && label!.isNotEmpty;
     final btn = SizedBox(
       height: 48,
-      child: Material(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(palette.buttonRadius),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(palette.buttonRadius),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (icon != null) ...[
-                  Icon(
-                    icon,
-                    size: hasLabel ? 16 : 20,
-                    color: palette.textPrimary,
-                  ),
-                  if (hasLabel) const SizedBox(width: 4),
-                ],
-                if (hasLabel)
-                  Flexible(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        label!,
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontFamily: palette.bodyFont,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: accentText
-                              ? palette.signalText
-                              : palette.textPrimary,
-                        ),
-                      ),
+      child: TdKeyCap(
+        palette: palette,
+        radius: palette.buttonRadius,
+        onTap: onTap,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: hasLabel ? 16 : 20, color: palette.textPrimary),
+              if (hasLabel) const SizedBox(width: 4),
+            ],
+            if (hasLabel)
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label!,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontFamily: palette.bodyFont,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: accentText
+                          ? palette.signalText
+                          : palette.textPrimary,
                     ),
                   ),
-              ],
-            ),
-          ),
+                ),
+              ),
+          ],
         ),
       ),
     );

@@ -43,14 +43,23 @@ class ControllerNavBar extends StatelessWidget {
         Stack(
           clipBehavior: Clip.none,
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-              decoration: BoxDecoration(
-                color: active
-                    ? p.signal.withValues(alpha: 0.16)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(999),
-              ),
+            AnimatedContainer(
+              duration: TouchDeckMetrics.transitionDuration,
+              curve: TouchDeckMetrics.motionCurve,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+              decoration: active
+                  ? BoxDecoration(
+                      color: p.signal.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(p.buttonRadius),
+                      border: Border.all(
+                        color: p.signal.withValues(alpha: 0.42),
+                        width: 1.0,
+                      ),
+                    )
+                  : BoxDecoration(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(p.buttonRadius),
+                    ),
               child: Icon(icon, size: 20, color: fg),
             ),
             if (showDot)

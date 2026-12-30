@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../deck_models.dart';
 import '../design/tokens.dart';
+import 'tactile.dart';
 
 /// Paints all 6 curated Touch Deck rotary dial styles matching `mockups.js`.
 class ThemeDialPainter extends CustomPainter {
@@ -294,13 +295,20 @@ class _DeckKeyTileState extends State<DeckKeyTile> {
     final p = widget.palette;
     final reduced = MediaQuery.disableAnimationsOf(context);
     final isLit = widget.active || _pressed;
-    final bg = widget.blocked ? p.well : (isLit ? p.signal : p.key);
     final fg = widget.blocked
         ? p.textSecondary
         : (isLit ? p.onSignal : p.textPrimary);
-    final borderColor = _peeking
-        ? p.signal
-        : (widget.blocked ? p.warn : (isLit ? p.signal : p.hairline));
+    final travel = _pressed ? (p.keyLip > 0 ? 2.0 : 1.0) : 0.0;
+    final boxDecor = widget.blocked
+        ? TdDecor.well(p, radius: p.controlRadius, borderColor: p.warn)
+        : TdDecor.key(
+            p,
+            active: isLit,
+            pressed: _pressed,
+            radius: p.controlRadius,
+            borderColor: _peeking ? p.signal : null,
+            borderWidth: _peeking ? 2.0 : 1.0,
+          );
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -331,11 +339,8 @@ class _DeckKeyTileState extends State<DeckKeyTile> {
       child: AnimatedContainer(
         duration: reduced ? Duration.zero : TouchDeckMetrics.pressDuration,
         curve: TouchDeckMetrics.motionCurve,
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(p.controlRadius),
-          border: Border.all(color: borderColor, width: _peeking ? 2.0 : 1.0),
-        ),
+        transform: Matrix4.translationValues(0, travel, 0),
+        decoration: boxDecor,
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -449,13 +454,11 @@ class _RotaryDialWidgetState extends State<RotaryDialWidget> {
         widget.onShowMeEnd();
       },
       child: Container(
-        decoration: BoxDecoration(
-          color: p.well,
-          borderRadius: BorderRadius.circular(p.panelRadius),
-          border: Border.all(
-            color: _peeking ? p.signal : p.hairline,
-            width: _peeking ? 2.0 : 1.0,
-          ),
+        decoration: TdDecor.well(
+          p,
+          radius: p.panelRadius,
+          borderColor: _peeking ? p.signal : null,
+          borderWidth: _peeking ? 2.0 : 1.0,
         ),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         child: Column(
@@ -575,13 +578,11 @@ class _VerticalFaderWidgetState extends State<VerticalFaderWidget> {
         widget.onShowMeEnd();
       },
       child: Container(
-        decoration: BoxDecoration(
-          color: p.well,
-          borderRadius: BorderRadius.circular(p.panelRadius),
-          border: Border.all(
-            color: _peeking ? p.signal : p.hairline,
-            width: _peeking ? 2.0 : 1.0,
-          ),
+        decoration: TdDecor.well(
+          p,
+          radius: p.panelRadius,
+          borderColor: _peeking ? p.signal : null,
+          borderWidth: _peeking ? 2.0 : 1.0,
         ),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         child: Column(

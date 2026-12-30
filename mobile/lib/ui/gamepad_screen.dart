@@ -8,6 +8,7 @@ import '../design/tokens.dart';
 import '../gamepad_models.dart';
 import '../src/rust/api.dart' as rust;
 import 'brand_mark.dart';
+import 'tactile.dart';
 
 /// Ergonomic virtual Xbox 360 gamepad with multitouch, tilt steering, rumble
 /// feedback, and an editable layout saved locally on the phone.
@@ -1003,15 +1004,11 @@ class _GamepadScreenState extends State<GamepadScreen> {
           child: Container(
             width: wellSize,
             height: wellSize,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: p.well,
-              border: Border.all(
-                color: deflected
-                    ? p.signal
-                    : p.borderControl.withValues(alpha: 0.45),
-                width: deflected ? 1.8 : 1.0,
-              ),
+            decoration: TdDecor.well(
+              p,
+              circle: true,
+              borderColor: deflected ? p.signal : null,
+              borderWidth: deflected ? 1.8 : 1.0,
             ),
             child: CustomPaint(
               painter: _StickGuidePainter(palette: p, active: deflected),
@@ -1022,13 +1019,12 @@ class _GamepadScreenState extends State<GamepadScreen> {
                     width: capSize,
                     height: capSize,
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: deflected ? p.keyPressed : p.key,
-                      border: Border.all(
-                        color: deflected ? p.signal : p.borderControl,
-                        width: 1.6,
-                      ),
+                    decoration: TdDecor.key(
+                      p,
+                      circle: true,
+                      pressed: deflected,
+                      borderColor: deflected ? p.signal : null,
+                      borderWidth: deflected ? 1.8 : 1.0,
                     ),
                     child: Text(
                       isRight ? 'RS' : 'LS',
@@ -1098,11 +1094,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
       child: Container(
         width: size,
         height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: p.well,
-          border: Border.all(color: p.hairline),
-        ),
+        decoration: TdDecor.well(p, circle: true),
         child: Stack(
           alignment: Alignment.center,
           children: [
@@ -1111,8 +1103,8 @@ class _GamepadScreenState extends State<GamepadScreen> {
               child: _dpadArm(
                 p,
                 Icons.keyboard_arrow_up_rounded,
-                arm,
-                size * 0.36,
+                arm * 0.92,
+                size * 0.32,
                 up,
               ),
             ),
@@ -1121,8 +1113,8 @@ class _GamepadScreenState extends State<GamepadScreen> {
               child: _dpadArm(
                 p,
                 Icons.keyboard_arrow_down_rounded,
-                arm,
-                size * 0.36,
+                arm * 0.92,
+                size * 0.32,
                 down,
               ),
             ),
@@ -1131,8 +1123,8 @@ class _GamepadScreenState extends State<GamepadScreen> {
               child: _dpadArm(
                 p,
                 Icons.keyboard_arrow_left_rounded,
-                size * 0.36,
-                arm,
+                size * 0.32,
+                arm * 0.92,
                 left,
               ),
             ),
@@ -1141,8 +1133,8 @@ class _GamepadScreenState extends State<GamepadScreen> {
               child: _dpadArm(
                 p,
                 Icons.keyboard_arrow_right_rounded,
-                size * 0.36,
-                arm,
+                size * 0.32,
+                arm * 0.92,
                 right,
               ),
             ),
@@ -1164,19 +1156,14 @@ class _GamepadScreenState extends State<GamepadScreen> {
     double h,
     bool active,
   ) {
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 70),
+      transform: Matrix4.translationValues(0, active ? 1.0 : 0.0, 0),
       width: w,
       height: h,
-      margin: const EdgeInsets.all(2),
+      margin: const EdgeInsets.all(6),
       alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: active ? p.signal : p.key,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: active ? p.signal : p.borderControl,
-          width: 1.0,
-        ),
-      ),
+      decoration: TdDecor.key(p, active: active, pressed: active, radius: 8),
       child: Icon(icon, size: 18, color: active ? p.onSignal : p.textPrimary),
     );
   }
@@ -1193,16 +1180,15 @@ class _GamepadScreenState extends State<GamepadScreen> {
         onPointerCancel: (e) => _releaseBtn(e.pointer),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 80),
+          transform: Matrix4.translationValues(0, active ? 1.5 : 0.0, 0),
           width: cell,
           height: cell,
           alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: active ? p.signal : p.key,
-            border: Border.all(
-              color: active ? p.signal : p.borderControl,
-              width: 1.6,
-            ),
+          decoration: TdDecor.key(
+            p,
+            active: active,
+            pressed: active,
+            circle: true,
           ),
           child: Text(
             letter,
@@ -1299,14 +1285,21 @@ class _GamepadScreenState extends State<GamepadScreen> {
               onPointerDown: (e) => _pressBtn(e.pointer, GpBtn.guide),
               onPointerUp: (e) => _releaseBtn(e.pointer),
               onPointerCancel: (e) => _releaseBtn(e.pointer),
-              child: Container(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 80),
+                transform: Matrix4.translationValues(
+                  0,
+                  (_buttonsMask & GpBtn.guide) != 0 ? 1.0 : 0.0,
+                  0,
+                ),
                 width: 48,
                 height: 48,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: (_buttonsMask & GpBtn.guide) != 0 ? p.signal : p.key,
-                  border: Border.all(color: p.borderControl, width: 1.5),
+                decoration: TdDecor.key(
+                  p,
+                  active: (_buttonsMask & GpBtn.guide) != 0,
+                  pressed: (_buttonsMask & GpBtn.guide) != 0,
+                  circle: true,
                 ),
                 child: TouchDeckBrandMark(palette: p, size: 22),
               ),
@@ -1351,7 +1344,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
               () => _updateConfig(
                 _config.copyWith(showLabels: !_config.showLabels),
               ),
-              highlight: _config.showLabels,
+              activeDot: _config.showLabels,
             ),
             if (!isLandscape)
               _miniActionChip(
@@ -1403,37 +1396,42 @@ class _GamepadScreenState extends State<GamepadScreen> {
     String label,
     VoidCallback onTap, {
     bool highlight = false,
+    bool activeDot = false,
   }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(999),
-      onTap: () {
-        _haptic();
-        onTap();
-      },
-      child: Container(
-        height: 32,
-        padding: const EdgeInsets.symmetric(horizontal: 9),
-        decoration: BoxDecoration(
-          color: highlight ? p.signal : p.surface,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: highlight ? p.signal : p.borderControl),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: highlight ? p.onSignal : p.textPrimary),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontFamily: p.bodyFont,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: highlight ? p.onSignal : p.textPrimary,
+    return TdKeyCap(
+      palette: p,
+      active: highlight,
+      radius: 999,
+      haptics: widget.haptics,
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (activeDot) ...[
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: p.signal,
+                shape: BoxShape.circle,
               ),
             ),
+            const SizedBox(width: 5),
+          ] else ...[
+            Icon(icon, size: 13, color: highlight ? p.onSignal : p.textPrimary),
+            const SizedBox(width: 4),
           ],
-        ),
+          Text(
+            label,
+            style: TextStyle(
+              fontFamily: p.bodyFont,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: highlight ? p.onSignal : p.textPrimary,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1551,11 +1549,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
                 // LEFT ERGONOMIC GRIP (LS upper-outer, D-pad lower-inner)
                 Expanded(
                   child: Container(
-                    decoration: BoxDecoration(
-                      color: p.surface.withValues(alpha: 0.52),
-                      borderRadius: BorderRadius.circular(28),
-                      border: Border.all(color: p.hairline),
-                    ),
+                    decoration: TdDecor.surfaceCard(p, radius: 28),
                     padding: const EdgeInsets.all(10),
                     child: Stack(
                       children: [
@@ -1588,23 +1582,22 @@ class _GamepadScreenState extends State<GamepadScreen> {
                 // QUIET CENTER COLUMN
                 SizedBox(
                   width: centerW,
-                  child: Center(
-                    child: _wrapEditable(
-                      GamepadClusterId.system,
-                      size,
-                      p,
-                      _systemCluster(p, isLandscape: true),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Center(
+                      child: _wrapEditable(
+                        GamepadClusterId.system,
+                        size,
+                        p,
+                        _systemCluster(p, isLandscape: true),
+                      ),
                     ),
                   ),
                 ),
                 // RIGHT ERGONOMIC GRIP (ABXY upper-outer, RS lower-inner)
                 Expanded(
                   child: Container(
-                    decoration: BoxDecoration(
-                      color: p.surface.withValues(alpha: 0.52),
-                      borderRadius: BorderRadius.circular(28),
-                      border: Border.all(color: p.hairline),
-                    ),
+                    decoration: TdDecor.surfaceCard(p, radius: 28),
                     padding: const EdgeInsets.all(10),
                     child: Stack(
                       children: [
@@ -1794,15 +1787,18 @@ class _RawHoldButton extends StatelessWidget {
       onPointerCancel: (e) => onUp(e.pointer),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 80),
+        transform: Matrix4.translationValues(
+          0,
+          active ? (p.keyLip > 0 ? 2.0 : 1.0) : 0.0,
+          0,
+        ),
         constraints: BoxConstraints(minHeight: minHeight),
         alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: active ? p.signal : p.key,
-          borderRadius: BorderRadius.circular(p.controlRadius),
-          border: Border.all(
-            color: active ? p.signal : p.borderControl,
-            width: 1.2,
-          ),
+        decoration: TdDecor.key(
+          p,
+          active: active,
+          pressed: active,
+          radius: p.controlRadius,
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

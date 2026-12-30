@@ -17,6 +17,7 @@ import 'ui/controller_nav.dart';
 import 'ui/deck_screen.dart';
 import 'ui/gamepad_screen.dart';
 import 'ui/sheets.dart';
+import 'ui/tactile.dart';
 import 'ui/trackpad_screen.dart';
 
 Future<void> main() async {
@@ -61,11 +62,25 @@ class _TouchDeckAppState extends State<TouchDeckApp> {
 
   @override
   Widget build(BuildContext context) {
+    final lightPal = TouchDeckTheme.paletteFor(
+      _settings.themeId,
+      Brightness.light,
+    );
+    final darkPal = TouchDeckTheme.paletteFor(
+      _settings.themeId,
+      Brightness.dark,
+    );
     return MaterialApp(
       title: 'Touch Deck',
       debugShowCheckedModeBanner: false,
-      theme: TouchDeckTheme.light(id: _settings.themeId),
-      darkTheme: TouchDeckTheme.dark(id: _settings.themeId),
+      theme: TdDecor.decorateTheme(
+        TouchDeckTheme.light(id: _settings.themeId),
+        lightPal,
+      ),
+      darkTheme: TdDecor.decorateTheme(
+        TouchDeckTheme.dark(id: _settings.themeId),
+        darkPal,
+      ),
       themeMode: _settings.themeMode,
       home: TouchDeckHome(
         initError: widget.initError,
@@ -381,6 +396,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   Future<void> _connectPaired({
     bool openDecks = false,
     bool openBlender = false,
+    bool openGamepad = false,
   }) async {
     final blob = _identityBlob;
     final pc = _pairedPc;
@@ -420,6 +436,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         _connected = true;
         _showDecks = openDecks;
         _showBlender = openBlender;
+        _showGamepad = openGamepad;
       });
     } catch (e) {
       if (!mounted) return;
@@ -701,61 +718,72 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
                 ? ControllerTab.blender
                 : (_showDecks ? ControllerTab.decks : ControllerTab.trackpad));
 
-      final Widget activeScreen = _showGamepad
-          ? GamepadScreen(
-              pcName: _pairedPc?.pcName ?? 'PC',
-              palette: p,
-              rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
-              haptics: widget.settings.haptics,
-              rumbleLarge: _rumbleLarge,
-              rumbleSmall: _rumbleSmall,
-              onBackToHome: () => _disconnect(),
-              onOpenTabs: () => _showTabPickerSheet(p),
-              onToggleOrientation: _toggleOrientation,
-            )
-          : (_showBlender
-                ? BlenderScreen(
-                    pcName: _pairedPc?.pcName ?? 'PC',
-                    palette: p,
-                    state: _blenderState,
-                    rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
-                    haptics: widget.settings.haptics,
-                    onBackToHome: () => _disconnect(),
-                    onSwitchToTrackpad: _openTrackpad,
-                    onToggleOrientation: _toggleOrientation,
-                  )
-                : (_showDecks
-                      ? DeckScreen(
-                          pcName: _pairedPc?.pcName ?? 'PC',
-                          palette: p,
-                          bundle: _deckBundle,
-                          activeDeckId: _activeDeckId,
-                          activeApp: _activeApp,
-                          rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
-                          haptics: widget.settings.haptics,
-                          onBackToHome: () => _disconnect(),
-                          onSwitchToTrackpad: _openTrackpad,
-                          onToggleOrientation: _toggleOrientation,
-                        )
-                      : TrackpadScreen(
-                          pcName: _pairedPc?.pcName ?? 'PC',
-                          pcFpShort: _pairedPc?.pcFpShort ?? '',
-                          palette: p,
-                          settings: widget.settings,
-                          metrics: _metrics,
-                          nativeProbe: _nativeProbe,
-                          onSettingsChanged: widget.onSettingsChanged,
-                          onDisconnect: () => _disconnect(),
-                          onResetProbes: _resetProbes,
-                          onToggleOrientation: _toggleOrientation,
-                        )));
+      final Widget activeScreen = KeyedSubtree(
+        key: ValueKey(currentTab),
+        child: _showGamepad
+            ? GamepadScreen(
+                pcName: _pairedPc?.pcName ?? 'PC',
+                palette: p,
+                rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
+                haptics: widget.settings.haptics,
+                rumbleLarge: _rumbleLarge,
+                rumbleSmall: _rumbleSmall,
+                onBackToHome: () => _disconnect(),
+                onOpenTabs: () => _showTabPickerSheet(p),
+                onToggleOrientation: _toggleOrientation,
+              )
+            : (_showBlender
+                  ? BlenderScreen(
+                      pcName: _pairedPc?.pcName ?? 'PC',
+                      palette: p,
+                      state: _blenderState,
+                      rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
+                      haptics: widget.settings.haptics,
+                      onBackToHome: () => _disconnect(),
+                      onSwitchToTrackpad: _openTrackpad,
+                      onToggleOrientation: _toggleOrientation,
+                    )
+                  : (_showDecks
+                        ? DeckScreen(
+                            pcName: _pairedPc?.pcName ?? 'PC',
+                            palette: p,
+                            bundle: _deckBundle,
+                            activeDeckId: _activeDeckId,
+                            activeApp: _activeApp,
+                            rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
+                            haptics: widget.settings.haptics,
+                            onBackToHome: () => _disconnect(),
+                            onSwitchToTrackpad: _openTrackpad,
+                            onToggleOrientation: _toggleOrientation,
+                          )
+                        : TrackpadScreen(
+                            pcName: _pairedPc?.pcName ?? 'PC',
+                            pcFpShort: _pairedPc?.pcFpShort ?? '',
+                            palette: p,
+                            settings: widget.settings,
+                            metrics: _metrics,
+                            nativeProbe: _nativeProbe,
+                            onSettingsChanged: widget.onSettingsChanged,
+                            onDisconnect: () => _disconnect(),
+                            onResetProbes: _resetProbes,
+                            onToggleOrientation: _toggleOrientation,
+                          ))),
+      );
+
+      final reduced = MediaQuery.disableAnimationsOf(context);
+      final switchedScreen = AnimatedSwitcher(
+        duration: reduced ? Duration.zero : TouchDeckMetrics.transitionDuration,
+        switchInCurve: TouchDeckMetrics.motionCurve,
+        switchOutCurve: TouchDeckMetrics.motionCurve,
+        child: activeScreen,
+      );
 
       body = LayoutBuilder(
         builder: (context, constraints) {
           final isLandscape = constraints.maxWidth > constraints.maxHeight;
           // Owner approved full-width Gamepad in Landscape with compact "Tabs" pill.
           if (_showGamepad && isLandscape) {
-            return activeScreen;
+            return switchedScreen;
           }
           final nav = ControllerNavBar(
             current: currentTab,
@@ -764,6 +792,20 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
             blenderConnected: _blenderState.connected,
             haptics: widget.settings.haptics,
             onSelect: (tab) {
+              // Immediately zero gamepad if leaving Gamepad during crossfade.
+              if (_showGamepad && tab != ControllerTab.gamepad) {
+                rust.sendGamepadStateReliable(
+                  seq: 0,
+                  buttons: 0,
+                  leftTrigger: 0,
+                  rightTrigger: 0,
+                  leftX: 0,
+                  leftY: 0,
+                  rightX: 0,
+                  rightY: 0,
+                  flags: 0,
+                );
+              }
               if (tab == ControllerTab.trackpad) _openTrackpad();
               if (tab == ControllerTab.decks) _openDecks();
               if (tab == ControllerTab.blender) _openBlender();
@@ -775,14 +817,14 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 nav,
-                Expanded(child: activeScreen),
+                Expanded(child: switchedScreen),
               ],
             );
           }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: activeScreen),
+              Expanded(child: switchedScreen),
               nav,
             ],
           );
@@ -819,39 +861,34 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
           ),
         ),
         const Spacer(),
-        InkWell(
-          borderRadius: BorderRadius.circular(999),
+        TdKeyCap(
+          palette: p,
+          radius: 999,
+          haptics: widget.settings.haptics,
           onTap: _openSettings,
-          child: Container(
-            height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: p.surface,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: p.borderControl),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: p.signal,
-                    shape: BoxShape.circle,
-                  ),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: p.signal,
+                  shape: BoxShape.circle,
                 ),
-                const SizedBox(width: 7),
-                Text(
-                  'Themes',
-                  style: TextStyle(
-                    fontFamily: p.bodyFont,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: p.textPrimary,
-                  ),
+              ),
+              const SizedBox(width: 7),
+              Text(
+                'Themes',
+                style: TextStyle(
+                  fontFamily: p.bodyFont,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: p.textPrimary,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ],
@@ -911,13 +948,12 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
+            TdSignalButton(
+              palette: p,
+              label: 'Scan QR Code',
+              icon: Icons.qr_code_scanner_rounded,
               height: 54,
-              child: FilledButton.icon(
-                onPressed: widget.initError != null ? null : _scanQrAndPair,
-                icon: const Icon(Icons.qr_code_scanner_rounded),
-                label: const Text('Scan QR Code'),
-              ),
+              onPressed: widget.initError != null ? null : _scanQrAndPair,
             ),
             const SizedBox(height: 12),
             SizedBox(
@@ -995,19 +1031,26 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
                   color: p.textPrimary,
                 ),
               ),
-              const SizedBox(height: 14),
-              Text(
-                _sasCode ?? 'Checking code…',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 38,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 4,
-                  fontFamily: p.monoFont,
-                  color: p.signalText,
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 18,
+                ),
+                decoration: TdDecor.well(p, radius: p.panelRadius),
+                child: Text(
+                  _sasCode ?? 'Checking code…',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 34,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 4,
+                    fontFamily: p.monoFont,
+                    color: p.signalText,
+                  ),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Text(
                 'Confirm this 6-digit code matches your PC screen before clicking Allow.',
                 textAlign: TextAlign.center,
@@ -1043,82 +1086,88 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         final isLandscape = constraints.maxWidth > constraints.maxHeight;
         final pcCard = Container(
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: p.surface,
-            borderRadius: BorderRadius.circular(p.panelRadius),
-            border: Border.all(color: p.hairline),
-          ),
+          decoration: TdDecor.surfaceCard(p, radius: p.panelRadius),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                pc.pcName,
-                style: TextStyle(
-                  fontFamily: p.displayFont,
-                  fontSize: 25,
-                  fontWeight: FontWeight.w700,
-                  color: p.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                addrLine,
-                style: TextStyle(
-                  fontFamily: p.bodyFont,
-                  fontSize: 13,
-                  color: foundViaMdns ? p.ok : p.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                'Pinned key: ${pc.pcFpShort}',
-                style: TextStyle(
-                  fontFamily: p.monoFont,
-                  fontSize: 11.5,
-                  color: p.textSecondary,
-                ),
-              ),
-              if (p.showLinkRail) ...[
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Text(
-                      'Phone',
-                      style: TextStyle(
-                        fontFamily: p.monoFont,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: p.textPrimary,
-                      ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          pc.pcName,
+                          style: TextStyle(
+                            fontFamily: p.displayFont,
+                            fontSize: 26,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.6,
+                            color: p.textPrimary,
+                            height: 1.1,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Row(
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: foundViaMdns ? p.ok : p.textSecondary,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                addrLine,
+                                maxLines: 2,
+                                style: TextStyle(
+                                  fontFamily: p.bodyFont,
+                                  fontSize: 12.5,
+                                  color: foundViaMdns ? p.ok : p.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(child: Container(height: 2, color: p.signal)),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Text(
-                        'Local Wi-Fi',
+                  ),
+                  const SizedBox(width: 10),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        foundViaMdns ? 'Ready' : 'Saved',
                         style: TextStyle(
                           fontFamily: p.monoFont,
-                          fontSize: 11.5,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: foundViaMdns ? p.ok : p.textSecondary,
+                        ),
+                      ),
+                      Text(
+                        pc.pcFpShort,
+                        style: TextStyle(
+                          fontFamily: p.monoFont,
+                          fontSize: 11,
                           color: p.textSecondary,
                         ),
                       ),
-                    ),
-                    Expanded(child: Container(height: 2, color: p.signal)),
-                    const SizedBox(width: 8),
-                    Text(
-                      'PC',
-                      style: TextStyle(
-                        fontFamily: p.monoFont,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              TdLinkRail(
+                palette: p,
+                label: foundViaMdns ? 'Local Wi-Fi' : 'Last IP',
+                connected: foundViaMdns,
+              ),
               if (_showManual) ...[
                 const SizedBox(height: 14),
                 TextField(
@@ -1141,14 +1190,12 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
               ],
               _buildErrorBanner(p),
               const SizedBox(height: 18),
-              SizedBox(
+              TdSignalButton(
+                palette: p,
+                label: _connecting ? 'Connecting…' : 'Connect to ${pc.pcName}',
+                loading: _connecting,
                 height: 52,
-                child: FilledButton(
-                  onPressed: _connecting ? null : _connectPaired,
-                  child: Text(
-                    _connecting ? 'Connecting…' : 'Connect to ${pc.pcName}',
-                  ),
-                ),
+                onPressed: _connecting ? null : _connectPaired,
               ),
             ],
           ),
@@ -1188,20 +1235,18 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
             ),
             const SizedBox(height: 10),
             _ModeRow(
-              icon: Icons.sports_esports_outlined,
-              title: 'Gamepad & Tilt (Milestone 7)',
-              subtitle: 'Xbox 360 layout with rotation sensor',
+              icon: Icons.sports_esports_rounded,
+              title: 'Gamepad & Tilt Steering',
+              subtitle: 'Xbox 360 layout, rumble & tilt sensor',
               palette: p,
-              disabled: true,
+              onTap: _connecting
+                  ? null
+                  : () => _connectPaired(openGamepad: true),
             ),
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: p.well,
-                borderRadius: BorderRadius.circular(p.panelRadius),
-                border: Border.all(color: p.hairline),
-              ),
+              decoration: TdDecor.well(p, radius: p.panelRadius),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1297,7 +1342,6 @@ class _ModeRow extends StatelessWidget {
     required this.subtitle,
     required this.palette,
     this.onTap,
-    this.disabled = false,
   });
 
   final IconData icon;
@@ -1305,65 +1349,59 @@ class _ModeRow extends StatelessWidget {
   final String subtitle;
   final TouchDeckPalette palette;
   final VoidCallback? onTap;
-  final bool disabled;
 
   @override
   Widget build(BuildContext context) {
-    return Opacity(
-      opacity: disabled ? 0.56 : 1.0,
-      child: Material(
-        color: palette.key,
-        borderRadius: BorderRadius.circular(palette.controlRadius),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(palette.controlRadius),
-          onTap: disabled ? null : onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-            child: Row(
+    return TdKeyCap(
+      palette: palette,
+      radius: palette.controlRadius,
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: TdDecor.well(
+              palette,
+              circle: palette.buttonRadius > 50,
+              radius: palette.controlRadius,
+            ),
+            child: Icon(icon, size: 20, color: palette.signalText),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: palette.well,
-                    borderRadius: BorderRadius.circular(palette.buttonRadius),
-                  ),
-                  child: Icon(icon, size: 20, color: palette.signalText),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontFamily: palette.bodyFont,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        subtitle,
-                        style: TextStyle(
-                          fontFamily: palette.bodyFont,
-                          fontSize: 12.5,
-                          color: palette.textSecondary,
-                        ),
-                      ),
-                    ],
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontFamily: palette.bodyFont,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
                   ),
                 ),
-                if (!disabled)
-                  Icon(
-                    Icons.chevron_right_rounded,
+                const SizedBox(height: 1),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontFamily: palette.bodyFont,
+                    fontSize: 12.5,
                     color: palette.textSecondary,
+                    height: 1.25,
                   ),
+                ),
               ],
             ),
           ),
-        ),
+          Icon(
+            Icons.chevron_right_rounded,
+            color: palette.textSecondary,
+            size: 20,
+          ),
+        ],
       ),
     );
   }

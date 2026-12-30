@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../design/tokens.dart';
 import '../settings_store.dart';
 import 'keys.dart';
+import 'tactile.dart';
 
 AnimationStyle _sheetAnimStyle() => const AnimationStyle(
   duration: TouchDeckMetrics.panelDuration,
@@ -57,52 +58,43 @@ class _SettingsSheetBodyState extends State<_SettingsSheetBody> {
     return Expanded(
       child: SizedBox(
         height: 48,
-        child: Material(
-          color: active ? p.key : p.bg,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(p.controlRadius),
-            side: BorderSide(
-              color: active ? p.signal : p.hairline,
-              width: active ? 1.6 : 1,
-            ),
-          ),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(p.controlRadius),
-            onTap: () => _update(_s.copyWith(themeId: id)),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 9),
-              child: Row(
-                children: [
-                  Container(
-                    width: 14,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      color: tp.signal,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          id.displayName,
-                          maxLines: 1,
-                          style: TextStyle(
-                            fontFamily: p.bodyFont,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: p.textPrimary,
-                          ),
-                        ),
+        child: TdKeyCap(
+          palette: p,
+          radius: p.controlRadius,
+          active: active,
+          borderColor: active ? p.signal : null,
+          onTap: () => _update(_s.copyWith(themeId: id)),
+          padding: const EdgeInsets.symmetric(horizontal: 9),
+          child: Row(
+            children: [
+              Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: active ? p.onSignal : tp.signal,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      id.displayName,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontFamily: p.bodyFont,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: active ? p.onSignal : p.textPrimary,
                       ),
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),

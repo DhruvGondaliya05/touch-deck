@@ -8,6 +8,7 @@ import '../design/tokens.dart';
 import '../src/rust/api.dart' as rust;
 import 'deck_controls.dart';
 import 'pad_motif.dart';
+import 'tactile.dart';
 
 enum _BlTab { object, edit, sculpt, anim }
 
@@ -386,39 +387,27 @@ class _BlenderScreenState extends State<BlenderScreen> {
     required bool active,
     required VoidCallback onTap,
     VoidCallback? onLongPress,
-  }) => Material(
-    color: active ? p.signal : p.key,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(p.controlRadius),
-      side: BorderSide(color: active ? p.signal : p.hairline),
-    ),
-    child: InkWell(
-      borderRadius: BorderRadius.circular(p.controlRadius),
-      onTap: () {
-        _haptic();
-        onTap();
-      },
-      onLongPress: onLongPress == null
-          ? null
-          : () {
-              _haptic(heavy: true);
-              onLongPress();
-            },
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 42, minWidth: 38),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-        alignment: Alignment.center,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            label,
-            maxLines: 1,
-            style: TextStyle(
-              fontFamily: p.bodyFont,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: active ? p.onSignal : p.textPrimary,
-            ),
+  }) => TdKeyCap(
+    palette: p,
+    active: active,
+    radius: p.controlRadius,
+    haptics: widget.haptics,
+    onTap: onTap,
+    onLongPress: onLongPress,
+    child: Container(
+      constraints: const BoxConstraints(minHeight: 42, minWidth: 38),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      alignment: Alignment.center,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          label,
+          maxLines: 1,
+          style: TextStyle(
+            fontFamily: p.bodyFont,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: active ? p.onSignal : p.textPrimary,
           ),
         ),
       ),
@@ -435,10 +424,7 @@ class _BlenderScreenState extends State<BlenderScreen> {
     return Container(
       height: 40,
       padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: p.well,
-        borderRadius: BorderRadius.circular(999),
-      ),
+      decoration: TdDecor.well(p, radius: 999),
       child: Row(
         children: items.map((entry) {
           final active = _tab == entry.$1;
@@ -446,11 +432,12 @@ class _BlenderScreenState extends State<BlenderScreen> {
             child: InkWell(
               borderRadius: BorderRadius.circular(999),
               onTap: () => _onSelectTab(entry.$1),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: active ? p.key : Colors.transparent,
-                  borderRadius: BorderRadius.circular(999),
-                ),
+              child: AnimatedContainer(
+                duration: TouchDeckMetrics.pressDuration,
+                curve: TouchDeckMetrics.motionCurve,
+                decoration: active
+                    ? TdDecor.key(p, radius: 999)
+                    : const BoxDecoration(),
                 alignment: Alignment.center,
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: FittedBox(
@@ -484,20 +471,23 @@ class _BlenderScreenState extends State<BlenderScreen> {
       onPointerUp: (e) => _onPadUp(e, cancelled: false),
       onPointerCancel: (e) => _onPadUp(e, cancelled: true),
       child: Container(
-        decoration: BoxDecoration(
-          color: p.well,
-          borderRadius: BorderRadius.circular(p.panelRadius),
-          border: Border.all(
-            color: _transformDragging
-                ? p.signal
-                : (armed ? p.signal.withValues(alpha: 0.7) : p.hairline),
-            width: _transformDragging ? 2 : 1,
-          ),
+        decoration: TdDecor.well(
+          p,
+          radius: p.panelRadius,
+          borderColor: _transformDragging
+              ? p.signal
+              : (armed ? p.signal.withValues(alpha: 0.7) : null),
+          borderWidth: _transformDragging ? 2 : 1,
         ),
         clipBehavior: Clip.antiAlias,
         child: RepaintBoundary(
           child: CustomPaint(
             painter: PadMotifPainter(palette: p),
+            foregroundPainter: TdInnerRimPainter(
+              radius: p.panelRadius,
+              isDark: p.brightness == Brightness.dark,
+              recessed: true,
+            ),
             child: Stack(
               children: [
                 Center(

@@ -6,6 +6,15 @@
   </picture>
 </p>
 
+<p align="center">
+  <strong>Turn an Android phone into a fast, encrypted local Wi-Fi controller for Windows PC.</strong><br />
+  <a href="https://github.com/DhruvGondaliya05/touch-deck/releases/latest"><strong>Download Latest Release (v1.0.0)</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#5-minute-setup-install--pair">Quick Start</a>
+  &nbsp;·&nbsp;
+  <a href="#troubleshooting--connection-doctor">Connection Doctor</a>
+</p>
+
 # Touch Deck
 
 Turn an Android phone (Android 10+) into a low-latency, local Wi-Fi controller for a Windows 10/11 PC:
@@ -21,6 +30,8 @@ No internet relay, no cloud servers, no accounts, no screen streaming, no analyt
 ---
 
 ## 5-Minute Setup (Install & Pair)
+
+> **Downloads:** Grab the Windows installer (`Touch Deck_1.0.0_x64-setup.exe`), Android ARM64 APK (`app-release.apk`), and optional Blender 5.2 extension (`touch_deck_blender-0.3.0.zip`) from the **[Touch Deck Releases page](https://github.com/DhruvGondaliya05/touch-deck/releases/latest)**.
 
 ### 1. Install on Windows 10/11
 1. Run `Touch Deck_1.0.0_x64-setup.exe`.

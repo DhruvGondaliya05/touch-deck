@@ -607,12 +607,14 @@ if (auditOnly) {
 const css = generateCss();
 const dart = generateDart();
 
+const normalizeEol = (s) => s.replace(/\r\n/g, "\n");
+
 if (checkOnly) {
   const drift = [];
-  if (!existsSync(cssPath) || readFileSync(cssPath, "utf8") !== css) {
+  if (!existsSync(cssPath) || normalizeEol(readFileSync(cssPath, "utf8")) !== normalizeEol(css)) {
     drift.push("desktop/src/tokens.css is out of date");
   }
-  if (!existsSync(dartPath) || readFileSync(dartPath, "utf8") !== dart) {
+  if (!existsSync(dartPath) || normalizeEol(readFileSync(dartPath, "utf8")) !== normalizeEol(dart)) {
     drift.push("mobile/lib/design/tokens.dart is out of date");
   }
   if (drift.length > 0) {

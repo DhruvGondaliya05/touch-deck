@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en" data-theme-pack="field-studio" data-mode="dark" class="no-transition">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Touch Deck — Android Controller for Windows PC</title>
+    <meta
+      name="description"
+      content="Turn an Android phone into a fast, encrypted local Wi-Fi controller for Windows: trackpad, custom decks, Blender 5.2, Xbox 360 gamepad, drawing tablet, and direct file sharing. Free, MIT-licensed, zero cloud."
+    />
+    <meta name="theme-color" content="#14181f" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Touch Deck v2.0.0 — Android Controller for Windows PC" />
+    <meta
+      property="og:description"
+      content="Local Wi-Fi trackpad, custom decks, Blender 5.2 control, gamepad, drawing tablet, and encrypted file transfer. No accounts, no cloud, MIT license."
+    />
+    <link rel="icon" type="image/svg+xml" href="./brand/app-icon-square.svg" />
+    <link rel="stylesheet" href="./fonts/fonts.css" />
+    <script>
+      (function () {
+        var validPacks = [
+          "field-studio",
+          "monolith",
+          "atelier-stone",
+          "amber-console",
+          "copper-workshop",
+          "ultraviolet-lab"
+        ];
+        try {
+          var pack = localStorage.getItem("td_web_theme");
+          var mode = localStorage.getItem("td_web_mode");
+          if (pack && validPacks.indexOf(pack) !== -1) {
+            document.documentElement.setAttribute("data-theme-pack", pack);
+          }
+          if (mode === "light" || mode === "dark") {
+            document.documentElement.setAttribute("data-mode", mode);
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

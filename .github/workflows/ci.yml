@@ -47,6 +47,12 @@ jobs:
           npm run typecheck
           npm run build
 
+      - name: Install and build commercial website
+        working-directory: website
+        run: |
+          npm ci
+          npm run build
+
       - name: Rust format check
         run: cargo fmt --all -- --check
 

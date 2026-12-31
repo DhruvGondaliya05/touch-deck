@@ -2,6 +2,7 @@
 // Zero-dependency token generator and WCAG contrast auditor for Touch Deck.
 // Reads design/tokens.json and writes:
 //   - desktop/src/tokens.css
+//   - website/src/styles/tokens.css
 //   - mobile/lib/design/tokens.dart
 // Usage:
 //   node design/generate_tokens.mjs           # generate both files + audit contrast
@@ -16,6 +17,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
 const tokensPath = resolve(here, "tokens.json");
 const cssPath = resolve(root, "desktop/src/tokens.css");
+const webCssPath = resolve(root, "website/src/styles/tokens.css");
 const dartPath = resolve(root, "mobile/lib/design/tokens.dart");
 
 const args = new Set(process.argv.slice(2));
@@ -614,6 +616,9 @@ if (checkOnly) {
   if (!existsSync(cssPath) || normalizeEol(readFileSync(cssPath, "utf8")) !== normalizeEol(css)) {
     drift.push("desktop/src/tokens.css is out of date");
   }
+  if (!existsSync(webCssPath) || normalizeEol(readFileSync(webCssPath, "utf8")) !== normalizeEol(css)) {
+    drift.push("website/src/styles/tokens.css is out of date");
+  }
   if (!existsSync(dartPath) || normalizeEol(readFileSync(dartPath, "utf8")) !== normalizeEol(dart)) {
     drift.push("mobile/lib/design/tokens.dart is out of date");
   }
@@ -624,8 +629,10 @@ if (checkOnly) {
   console.log("Token files are up to date.");
 } else {
   mkdirSync(dirname(cssPath), { recursive: true });
+  mkdirSync(dirname(webCssPath), { recursive: true });
   mkdirSync(dirname(dartPath), { recursive: true });
   writeFileSync(cssPath, css, "utf8");
+  writeFileSync(webCssPath, css, "utf8");
   writeFileSync(dartPath, dart, "utf8");
-  console.log("Wrote desktop/src/tokens.css and mobile/lib/design/tokens.dart.");
+  console.log("Wrote desktop/src/tokens.css, website/src/styles/tokens.css, and mobile/lib/design/tokens.dart.");
 }

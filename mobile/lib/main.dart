@@ -149,6 +149,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   int _lastIncomingClipVer = 0;
   String? _shareNotice;
   String? _shareError;
+  bool _pickingFiles = false;
   List<PendingSharedEntry> _pendingShares = const [];
   final Set<String> _committingIds = {};
 
@@ -272,8 +273,9 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.detached) {
+    final keepAliveForPicker = _pickingFiles && _activeController == null;
+    if (state == AppLifecycleState.detached ||
+        (state == AppLifecycleState.paused && !keepAliveForPicker)) {
       _stopMdns();
       if (_connected) {
         _disconnect(reason: 'Disconnected when app left the screen.');
@@ -893,21 +895,60 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   }
 
   Future<void> _pickAndSendFiles() async {
+    if (_pickingFiles) return;
+    _pickingFiles = true;
+    List<dynamic>? picked;
     try {
-      final picked = await _platform.invokeListMethod<dynamic>('pickFiles');
-      if (picked == null || picked.isEmpty) return;
+      picked = await _platform.invokeListMethod<dynamic>('pickFiles');
+    } catch (e) {
+      if (mounted) setState(() => _shareError = '$e');
+      return;
+    } finally {
+      _pickingFiles = false;
+    }
+    if (picked == null || picked.isEmpty) return;
+
+    final entries = <PendingSharedEntry>[];
+    for (final raw in picked) {
+      if (raw is Map<dynamic, dynamic>) {
+        final uri = raw['uri']?.toString() ?? '';
+        if (uri.isEmpty) continue;
+        entries.add(
+          PendingSharedEntry(
+            isText: false,
+            uri: uri,
+            name: raw['name']?.toString() ?? 'file',
+            sizeBytes: (raw['size'] as num?)?.toInt(),
+            mime: raw['mime']?.toString() ?? 'application/octet-stream',
+          ),
+        );
+      }
+    }
+    if (entries.isEmpty) return;
+
+    // If the session dropped while browsing for a long time, keep the chosen
+    // files queued instead of losing them.
+    if (!_connected || !rust.getMetrics().connected) {
+      if (mounted) {
+        setState(() {
+          _pendingShares = [..._pendingShares, ...entries];
+          _shareNotice =
+              'Queued ${entries.length} file(s). Reconnect on Home, then tap Send.';
+          _shareError = null;
+        });
+      }
+      return;
+    }
+
+    try {
       var sent = 0;
-      for (final raw in picked) {
-        if (raw is Map<dynamic, dynamic>) {
-          final uri = raw['uri']?.toString() ?? '';
-          if (uri.isEmpty) continue;
-          await _sendContentUri(
-            uri,
-            raw['name']?.toString() ?? 'file',
-            raw['mime']?.toString() ?? 'application/octet-stream',
-          );
-          sent += 1;
-        }
+      for (final entry in entries) {
+        await _sendContentUri(
+          entry.uri!,
+          entry.name ?? 'file',
+          entry.mime ?? 'application/octet-stream',
+        );
+        sent += 1;
       }
       if (mounted && sent > 0) {
         setState(() {
@@ -916,7 +957,12 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _shareError = '$e');
+      if (mounted) {
+        setState(() {
+          _pendingShares = [..._pendingShares, ...entries];
+          _shareError = '$e';
+        });
+      }
     }
   }
 

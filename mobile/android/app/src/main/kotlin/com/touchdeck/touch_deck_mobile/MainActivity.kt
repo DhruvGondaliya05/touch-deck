@@ -839,7 +839,11 @@ class MainActivity : FlutterActivity() {
     override fun onPause() {
         stopTiltSensor()
         stopRumbleImmediate()
-        releaseLowLatencyWifiLock()
+        // Keep the low-latency Wi-Fi lock while the system file picker is open
+        // on top of Touch Deck so heartbeats stay alive during file selection.
+        if (pendingPickResult == null) {
+            releaseLowLatencyWifiLock()
+        }
         stopMdns()
         super.onPause()
     }

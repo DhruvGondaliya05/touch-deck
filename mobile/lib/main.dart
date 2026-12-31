@@ -12,12 +12,11 @@ import 'qr_scanner_screen.dart';
 import 'settings_store.dart';
 import 'src/rust/api.dart' as rust;
 import 'src/rust/frb_generated.dart';
+import 'ui/app_shell.dart';
 import 'ui/blender_screen.dart';
-import 'ui/brand_mark.dart';
-import 'ui/controller_nav.dart';
 import 'ui/deck_screen.dart';
 import 'ui/gamepad_screen.dart';
-import 'ui/sheets.dart';
+import 'ui/hub_tabs.dart';
 import 'ui/tactile.dart';
 import 'ui/trackpad_screen.dart';
 
@@ -119,9 +118,8 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   bool _pairingInFlight = false;
   bool _connecting = false;
   bool _connected = false;
-  bool _showDecks = false;
-  bool _showBlender = false;
-  bool _showGamepad = false;
+  HubTab _hubTab = HubTab.home;
+  ActiveController? _activeController;
   bool _showManual = false;
 
   String _phoneName = 'Android Phone';
@@ -382,6 +380,8 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         _pairedPc = record;
         _manualAddrController.text = record.lastAddr;
         _connected = true;
+        _hubTab = HubTab.home;
+        _activeController = ActiveController.trackpad;
       });
     } catch (e) {
       _sasTimer?.cancel();
@@ -394,11 +394,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     }
   }
 
-  Future<void> _connectPaired({
-    bool openDecks = false,
-    bool openBlender = false,
-    bool openGamepad = false,
-  }) async {
+  Future<void> _connectPaired({ActiveController? openTarget}) async {
     final blob = _identityBlob;
     final pc = _pairedPc;
     if (blob == null || pc == null) return;
@@ -435,18 +431,52 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         _manualAddrController.text = updated.lastAddr;
         _connecting = false;
         _connected = true;
-        _showDecks = openDecks;
-        _showBlender = openBlender;
-        _showGamepad = openGamepad;
+        _activeController = openTarget;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _connecting = false;
         _connected = false;
+        _activeController = null;
         _error = e.toString();
       });
     }
+  }
+
+  void _launchController(ActiveController target) {
+    if (_connected) {
+      setState(() => _activeController = target);
+      return;
+    }
+    _connectPaired(openTarget: target);
+  }
+
+  void _exitControllerToHub() {
+    if (_activeController == ActiveController.gamepad) {
+      _zeroGamepad();
+    }
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    if (mounted) {
+      setState(() => _activeController = null);
+    }
+  }
+
+  void _zeroGamepad() {
+    if (widget.initError != null) return;
+    try {
+      rust.sendGamepadStateReliable(
+        seq: 0,
+        buttons: 0,
+        leftTrigger: 0,
+        rightTrigger: 0,
+        leftX: 0,
+        leftY: 0,
+        rightX: 0,
+        rightY: 0,
+        flags: 0,
+      );
+    } catch (_) {}
   }
 
   Future<void> _forgetPc() async {
@@ -471,9 +501,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     if (!mounted) return;
     setState(() {
       _connected = false;
-      _showDecks = false;
-      _showBlender = false;
-      _showGamepad = false;
+      _activeController = null;
       _rumbleLarge = 0;
       _rumbleSmall = 0;
       _pairingInFlight = false;
@@ -486,41 +514,19 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
 
   Future<void> _openDecks() async {
     if (mounted) {
-      setState(() {
-        _showDecks = true;
-        _showBlender = false;
-        _showGamepad = false;
-      });
+      setState(() => _activeController = ActiveController.decks);
     }
   }
 
   Future<void> _openBlender() async {
     if (mounted) {
-      setState(() {
-        _showDecks = false;
-        _showBlender = true;
-        _showGamepad = false;
-      });
-    }
-  }
-
-  Future<void> _openGamepad() async {
-    if (mounted) {
-      setState(() {
-        _showDecks = false;
-        _showBlender = false;
-        _showGamepad = true;
-      });
+      setState(() => _activeController = ActiveController.blender);
     }
   }
 
   Future<void> _openTrackpad() async {
     if (mounted) {
-      setState(() {
-        _showDecks = false;
-        _showBlender = false;
-        _showGamepad = false;
-      });
+      setState(() => _activeController = ActiveController.trackpad);
     }
   }
 
@@ -541,26 +547,25 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
               _tabPickTile(
                 ctx,
                 p,
-                Icons.touch_app_outlined,
-                'Trackpad',
-                _openTrackpad,
+                Icons.home_rounded,
+                'Hub',
+                _exitControllerToHub,
               ),
               const SizedBox(width: 8),
-              _tabPickTile(
-                ctx,
-                p,
-                Icons.grid_view_rounded,
-                'Decks',
-                _openDecks,
-              ),
+              _tabPickTile(ctx, p, Icons.touch_app_outlined, 'Trackpad', () {
+                _zeroGamepad();
+                _openTrackpad();
+              }),
               const SizedBox(width: 8),
-              _tabPickTile(
-                ctx,
-                p,
-                Icons.view_in_ar_rounded,
-                'Blender',
-                _openBlender,
-              ),
+              _tabPickTile(ctx, p, Icons.grid_view_rounded, 'Decks', () {
+                _zeroGamepad();
+                _openDecks();
+              }),
+              const SizedBox(width: 8),
+              _tabPickTile(ctx, p, Icons.view_in_ar_rounded, 'Blender', () {
+                _zeroGamepad();
+                _openBlender();
+              }),
               const SizedBox(width: 8),
               _tabPickTile(
                 ctx,
@@ -698,11 +703,170 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     }
   }
 
-  void _openSettings() {
-    showSettingsSheet(
-      context: context,
-      initial: widget.settings,
-      onChanged: widget.onSettingsChanged,
+  Widget _buildFocusController(TouchDeckPalette p, ActiveController ctl) {
+    final activeScreen = KeyedSubtree(
+      key: ValueKey(ctl),
+      child: switch (ctl) {
+        ActiveController.gamepad => GamepadScreen(
+          pcName: _pairedPc?.pcName ?? 'PC',
+          palette: p,
+          rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
+          haptics: widget.settings.haptics,
+          rumbleLarge: _rumbleLarge,
+          rumbleSmall: _rumbleSmall,
+          onBackToHome: _exitControllerToHub,
+          onOpenTabs: () => _showTabPickerSheet(p),
+          onToggleOrientation: _toggleOrientation,
+        ),
+        ActiveController.blender => BlenderScreen(
+          pcName: _pairedPc?.pcName ?? 'PC',
+          palette: p,
+          state: _blenderState,
+          rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
+          haptics: widget.settings.haptics,
+          onBackToHome: _exitControllerToHub,
+          onSwitchToTrackpad: _openTrackpad,
+          onToggleOrientation: _toggleOrientation,
+        ),
+        ActiveController.decks => DeckScreen(
+          pcName: _pairedPc?.pcName ?? 'PC',
+          palette: p,
+          bundle: _deckBundle,
+          activeDeckId: _activeDeckId,
+          activeApp: _activeApp,
+          rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
+          haptics: widget.settings.haptics,
+          onBackToHome: _exitControllerToHub,
+          onSwitchToTrackpad: _openTrackpad,
+          onToggleOrientation: _toggleOrientation,
+        ),
+        ActiveController.trackpad => TrackpadScreen(
+          pcName: _pairedPc?.pcName ?? 'PC',
+          pcFpShort: _pairedPc?.pcFpShort ?? '',
+          palette: p,
+          settings: widget.settings,
+          metrics: _metrics,
+          nativeProbe: _nativeProbe,
+          onSettingsChanged: widget.onSettingsChanged,
+          onDisconnect: _exitControllerToHub,
+          onResetProbes: _resetProbes,
+          onToggleOrientation: _toggleOrientation,
+          onOpenDecks: _openDecks,
+        ),
+      },
+    );
+
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _exitControllerToHub();
+      },
+      child: AnimatedSwitcher(
+        duration: reduced ? Duration.zero : TouchDeckMetrics.transitionDuration,
+        switchInCurve: TouchDeckMetrics.motionCurve,
+        switchOutCurve: TouchDeckMetrics.motionCurve,
+        child: activeScreen,
+      ),
+    );
+  }
+
+  Widget _buildHubShell(TouchDeckPalette p) {
+    final rttUs = _metrics?.rttMedianUs.toInt() ?? 0;
+    final tabView = KeyedSubtree(
+      key: ValueKey(_hubTab),
+      child: switch (_hubTab) {
+        HubTab.home => HubHomeTab(
+          palette: p,
+          settings: widget.settings,
+          pairedPc: _pairedPc,
+          connected: _connected,
+          connecting: _connecting,
+          mdnsAddr: _mdnsAddr,
+          rttMedianUs: rttUs,
+          blenderState: _blenderState,
+          error: _error,
+          initError: widget.initError,
+          showManual: _showManual,
+          manualAddrController: _manualAddrController,
+          onScanQr: _scanQrAndPair,
+          onPasteQr: _pasteAndPair,
+          onConnect: () => _connectPaired(),
+          onDisconnect: () => _disconnect(),
+          onLaunchController: _launchController,
+          onOpenDoctor: () =>
+              _openConnectionDoctor(canRetry: _pairedPc != null),
+          onToggleManual: () => setState(() => _showManual = !_showManual),
+          onGoToTab: (t) => setState(() => _hubTab = t),
+        ),
+        HubTab.controllers => HubControllersTab(
+          palette: p,
+          connected: _connected,
+          rttMedianUs: rttUs,
+          paired: _pairedPc != null,
+          haptics: widget.settings.haptics,
+          blenderState: _blenderState,
+          onLaunch: _launchController,
+          onOpenDoctor: () =>
+              _openConnectionDoctor(canRetry: _pairedPc != null),
+        ),
+        HubTab.share => HubShareTab(
+          palette: p,
+          connected: _connected,
+          rttMedianUs: rttUs,
+          onOpenDoctor: () =>
+              _openConnectionDoctor(canRetry: _pairedPc != null),
+        ),
+        HubTab.settings => HubSettingsTab(
+          palette: p,
+          settings: widget.settings,
+          pairedPc: _pairedPc,
+          connected: _connected,
+          rttMedianUs: rttUs,
+          onSettingsChanged: widget.onSettingsChanged,
+          onOpenDoctor: () =>
+              _openConnectionDoctor(canRetry: _pairedPc != null),
+          onForgetPc: _forgetPc,
+        ),
+      },
+    );
+
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final switchedTab = AnimatedSwitcher(
+      duration: reduced ? Duration.zero : TouchDeckMetrics.transitionDuration,
+      switchInCurve: TouchDeckMetrics.motionCurve,
+      switchOutCurve: TouchDeckMetrics.motionCurve,
+      child: tabView,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isLandscape = constraints.maxWidth > constraints.maxHeight;
+        final nav = AppShellNavBar(
+          current: _hubTab,
+          palette: p,
+          isLandscape: isLandscape,
+          connected: _connected,
+          haptics: widget.settings.haptics,
+          onSelect: (t) => setState(() => _hubTab = t),
+        );
+        if (isLandscape) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              nav,
+              Expanded(child: switchedTab),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: switchedTab),
+            nav,
+          ],
+        );
+      },
     );
   }
 
@@ -712,187 +876,19 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     Widget body;
     if (_loading) {
       body = Center(child: CircularProgressIndicator(color: p.signal));
-    } else if (_connected) {
-      final currentTab = _showGamepad
-          ? ControllerTab.gamepad
-          : (_showBlender
-                ? ControllerTab.blender
-                : (_showDecks ? ControllerTab.decks : ControllerTab.trackpad));
-
-      final Widget activeScreen = KeyedSubtree(
-        key: ValueKey(currentTab),
-        child: _showGamepad
-            ? GamepadScreen(
-                pcName: _pairedPc?.pcName ?? 'PC',
-                palette: p,
-                rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
-                haptics: widget.settings.haptics,
-                rumbleLarge: _rumbleLarge,
-                rumbleSmall: _rumbleSmall,
-                onBackToHome: () => _disconnect(),
-                onOpenTabs: () => _showTabPickerSheet(p),
-                onToggleOrientation: _toggleOrientation,
-              )
-            : (_showBlender
-                  ? BlenderScreen(
-                      pcName: _pairedPc?.pcName ?? 'PC',
-                      palette: p,
-                      state: _blenderState,
-                      rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
-                      haptics: widget.settings.haptics,
-                      onBackToHome: () => _disconnect(),
-                      onSwitchToTrackpad: _openTrackpad,
-                      onToggleOrientation: _toggleOrientation,
-                    )
-                  : (_showDecks
-                        ? DeckScreen(
-                            pcName: _pairedPc?.pcName ?? 'PC',
-                            palette: p,
-                            bundle: _deckBundle,
-                            activeDeckId: _activeDeckId,
-                            activeApp: _activeApp,
-                            rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
-                            haptics: widget.settings.haptics,
-                            onBackToHome: () => _disconnect(),
-                            onSwitchToTrackpad: _openTrackpad,
-                            onToggleOrientation: _toggleOrientation,
-                          )
-                        : TrackpadScreen(
-                            pcName: _pairedPc?.pcName ?? 'PC',
-                            pcFpShort: _pairedPc?.pcFpShort ?? '',
-                            palette: p,
-                            settings: widget.settings,
-                            metrics: _metrics,
-                            nativeProbe: _nativeProbe,
-                            onSettingsChanged: widget.onSettingsChanged,
-                            onDisconnect: () => _disconnect(),
-                            onResetProbes: _resetProbes,
-                            onToggleOrientation: _toggleOrientation,
-                          ))),
-      );
-
-      final reduced = MediaQuery.disableAnimationsOf(context);
-      final switchedScreen = AnimatedSwitcher(
-        duration: reduced ? Duration.zero : TouchDeckMetrics.transitionDuration,
-        switchInCurve: TouchDeckMetrics.motionCurve,
-        switchOutCurve: TouchDeckMetrics.motionCurve,
-        child: activeScreen,
-      );
-
-      body = LayoutBuilder(
-        builder: (context, constraints) {
-          final isLandscape = constraints.maxWidth > constraints.maxHeight;
-          // Owner approved full-width Gamepad in Landscape with compact "Tabs" pill.
-          if (_showGamepad && isLandscape) {
-            return switchedScreen;
-          }
-          final nav = ControllerNavBar(
-            current: currentTab,
-            palette: p,
-            isLandscape: isLandscape,
-            blenderConnected: _blenderState.connected,
-            haptics: widget.settings.haptics,
-            onSelect: (tab) {
-              // Immediately zero gamepad if leaving Gamepad during crossfade.
-              if (_showGamepad && tab != ControllerTab.gamepad) {
-                rust.sendGamepadStateReliable(
-                  seq: 0,
-                  buttons: 0,
-                  leftTrigger: 0,
-                  rightTrigger: 0,
-                  leftX: 0,
-                  leftY: 0,
-                  rightX: 0,
-                  rightY: 0,
-                  flags: 0,
-                );
-              }
-              if (tab == ControllerTab.trackpad) _openTrackpad();
-              if (tab == ControllerTab.decks) _openDecks();
-              if (tab == ControllerTab.blender) _openBlender();
-              if (tab == ControllerTab.gamepad) _openGamepad();
-            },
-          );
-          if (isLandscape) {
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                nav,
-                Expanded(child: switchedScreen),
-              ],
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: switchedScreen),
-              nav,
-            ],
-          );
-        },
-      );
     } else if (_pairingInFlight) {
       body = _buildWaitingScreen(p);
-    } else if (_pairedPc != null) {
-      body = _buildPairedHomeScreen(p, _pairedPc!);
+    } else if (_connected && _activeController != null) {
+      body = _buildFocusController(p, _activeController!);
     } else {
-      body = _buildUnpairedScreen(p);
+      body = _buildHubShell(p);
     }
 
     return Scaffold(
       backgroundColor: p.bg,
       // Avoid resizing the trackpad canvas underneath modal keyboard sheets.
-      resizeToAvoidBottomInset: !_connected,
+      resizeToAvoidBottomInset: !(_connected && _activeController != null),
       body: SafeArea(child: body),
-    );
-  }
-
-  Widget _buildTopBar(TouchDeckPalette p) {
-    return Row(
-      children: [
-        TouchDeckBrandMark(palette: p, size: 20),
-        const SizedBox(width: 9),
-        Text(
-          'Touch Deck',
-          style: TextStyle(
-            fontFamily: p.displayFont,
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: p.textPrimary,
-          ),
-        ),
-        const Spacer(),
-        TdKeyCap(
-          palette: p,
-          radius: 999,
-          haptics: widget.settings.haptics,
-          onTap: _openSettings,
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: p.signal,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 7),
-              Text(
-                'Themes',
-                style: TextStyle(
-                  fontFamily: p.bodyFont,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: p.textPrimary,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 
@@ -914,150 +910,6 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       palette: _palette,
       report: report,
       onRetry: canRetry && _pairedPc != null ? _connectPaired : null,
-    );
-  }
-
-  Widget _buildErrorBanner(TouchDeckPalette p) {
-    if (_error == null) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: p.well,
-          borderRadius: BorderRadius.circular(p.controlRadius),
-          border: Border.all(color: p.danger),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              _error!,
-              style: TextStyle(color: p.danger, fontFamily: p.bodyFont),
-            ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  minimumSize: const Size(48, 36),
-                ),
-                onPressed: () =>
-                    _openConnectionDoctor(canRetry: _pairedPc != null),
-                icon: Icon(
-                  Icons.troubleshoot_rounded,
-                  size: 17,
-                  color: p.signalText,
-                ),
-                label: Text(
-                  'Run Connection Doctor',
-                  style: TextStyle(
-                    color: p.signalText,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildUnpairedScreen(TouchDeckPalette p) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isLandscape = constraints.maxWidth > constraints.maxHeight;
-        final heading = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Pair your PC',
-              style: TextStyle(
-                fontFamily: p.displayFont,
-                fontSize: isLandscape ? 26 : 30,
-                fontWeight: FontWeight.w700,
-                color: p.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'On your Windows PC, open Touch Deck and click “Show pairing QR code”. Each code expires in 2 minutes and works once.',
-              style: TextStyle(
-                fontFamily: p.bodyFont,
-                fontSize: 14.5,
-                color: p.textSecondary,
-                height: 1.45,
-              ),
-            ),
-            _buildErrorBanner(p),
-          ],
-        );
-        final actions = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TdSignalButton(
-              palette: p,
-              label: 'Scan QR Code',
-              icon: Icons.qr_code_scanner_rounded,
-              height: 54,
-              onPressed: widget.initError != null ? null : _scanQrAndPair,
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 48,
-              child: OutlinedButton(
-                onPressed: widget.initError != null ? null : _pasteAndPair,
-                child: const Text('Paste pairing text (fallback)'),
-              ),
-            ),
-          ],
-        );
-
-        return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: (constraints.maxHeight - 40).clamp(0.0, 4000.0),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildTopBar(p),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 24),
-                  child: isLandscape
-                      ? Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Expanded(flex: 6, child: heading),
-                            const SizedBox(width: 24),
-                            Expanded(flex: 5, child: actions),
-                          ],
-                        )
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            heading,
-                            const SizedBox(height: 24),
-                            actions,
-                          ],
-                        ),
-                ),
-                const SizedBox.shrink(),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 
@@ -1125,344 +977,6 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildPairedHomeScreen(TouchDeckPalette p, PairedPcRecord pc) {
-    final foundViaMdns = _mdnsAddr != null;
-    final addrLine = foundViaMdns
-        ? 'Found on Wi-Fi · $_mdnsAddr'
-        : 'Saved address · ${pc.lastAddr}';
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isLandscape = constraints.maxWidth > constraints.maxHeight;
-        final pcCard = Container(
-          padding: const EdgeInsets.all(20),
-          decoration: TdDecor.surfaceCard(p, radius: p.panelRadius),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          pc.pcName,
-                          style: TextStyle(
-                            fontFamily: p.displayFont,
-                            fontSize: 26,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.6,
-                            color: p.textPrimary,
-                            height: 1.1,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Row(
-                          children: [
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                color: foundViaMdns ? p.ok : p.textSecondary,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                addrLine,
-                                maxLines: 2,
-                                style: TextStyle(
-                                  fontFamily: p.bodyFont,
-                                  fontSize: 12.5,
-                                  color: foundViaMdns ? p.ok : p.textSecondary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        foundViaMdns ? 'Ready' : 'Saved',
-                        style: TextStyle(
-                          fontFamily: p.monoFont,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: foundViaMdns ? p.ok : p.textSecondary,
-                        ),
-                      ),
-                      Text(
-                        pc.pcFpShort,
-                        style: TextStyle(
-                          fontFamily: p.monoFont,
-                          fontSize: 11,
-                          color: p.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              TdLinkRail(
-                palette: p,
-                label: foundViaMdns ? 'Local Wi-Fi' : 'Last IP',
-                connected: foundViaMdns,
-              ),
-              if (_showManual) ...[
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _manualAddrController,
-                  keyboardType: TextInputType.url,
-                  style: TextStyle(
-                    color: p.textPrimary,
-                    fontFamily: p.monoFont,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: 'Manual PC Address',
-                    hintText: '192.168.29.150:47830',
-                    filled: true,
-                    fillColor: p.well,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(p.controlRadius),
-                    ),
-                  ),
-                ),
-              ],
-              _buildErrorBanner(p),
-              const SizedBox(height: 18),
-              TdSignalButton(
-                palette: p,
-                label: _connecting ? 'Connecting…' : 'Connect to ${pc.pcName}',
-                loading: _connecting,
-                height: 52,
-                onPressed: _connecting ? null : _connectPaired,
-              ),
-            ],
-          ),
-        );
-
-        final secondary = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _ModeRow(
-              icon: Icons.touch_app_outlined,
-              title: 'Trackpad & Keyboard',
-              subtitle: 'Move, scroll, pinch, Unicode typing & media',
-              palette: p,
-              onTap: _connecting ? null : _connectPaired,
-            ),
-            const SizedBox(height: 10),
-            _ModeRow(
-              icon: Icons.grid_view_rounded,
-              title: 'Custom Decks',
-              subtitle:
-                  'Portrait or landscape buttons, dials, sliders & auto-switch',
-              palette: p,
-              onTap: _connecting ? null : () => _connectPaired(openDecks: true),
-            ),
-            const SizedBox(height: 10),
-            _ModeRow(
-              icon: Icons.view_in_ar_rounded,
-              title: 'Blender 5.2 Control',
-              subtitle: _blenderState.connected
-                  ? 'Connected · ${_blenderState.mode} · Live 3D API'
-                  : 'Direct viewport orbit, sculpt dials, transforms & undo',
-              palette: p,
-              onTap: _connecting
-                  ? null
-                  : () => _connectPaired(openBlender: true),
-            ),
-            const SizedBox(height: 10),
-            _ModeRow(
-              icon: Icons.sports_esports_rounded,
-              title: 'Gamepad & Tilt Steering',
-              subtitle: 'Xbox 360 layout, rumble & tilt sensor',
-              palette: p,
-              onTap: _connecting
-                  ? null
-                  : () => _connectPaired(openGamepad: true),
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: TdDecor.well(p, radius: p.panelRadius),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: p.warn,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Firewall tip for Public Wi-Fi',
-                        style: TextStyle(
-                          fontFamily: p.bodyFont,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: p.warn,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    'Windows blocks local connections on “Public” networks by default. Allow Touch Deck UDP port 47830 on your home Wi-Fi if connecting times out.',
-                    style: TextStyle(
-                      fontFamily: p.bodyFont,
-                      fontSize: 12.5,
-                      color: p.textSecondary,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextButton(
-              onPressed: () => _openConnectionDoctor(canRetry: true),
-              child: Text(
-                'Run Connection Doctor',
-                style: TextStyle(color: p.signalText),
-              ),
-            ),
-            TextButton(
-              onPressed: () => setState(() => _showManual = !_showManual),
-              child: Text(
-                _showManual
-                    ? 'Use automatic discovery'
-                    : 'Enter IP address manually',
-                style: TextStyle(color: p.signalText),
-              ),
-            ),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: 48,
-              child: OutlinedButton(
-                onPressed: _forgetPc,
-                child: const Text('Pair a different PC with QR'),
-              ),
-            ),
-          ],
-        );
-
-        return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildTopBar(p),
-              const SizedBox(height: 16),
-              if (isLandscape)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: pcCard),
-                    const SizedBox(width: 16),
-                    Expanded(child: secondary),
-                  ],
-                )
-              else ...[
-                pcCard,
-                const SizedBox(height: 14),
-                secondary,
-              ],
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _ModeRow extends StatelessWidget {
-  const _ModeRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.palette,
-    this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final TouchDeckPalette palette;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return TdKeyCap(
-      palette: palette,
-      radius: palette.controlRadius,
-      onTap: onTap,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      child: Row(
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: TdDecor.well(
-              palette,
-              circle: palette.buttonRadius > 50,
-              radius: palette.controlRadius,
-            ),
-            child: Icon(icon, size: 20, color: palette.signalText),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontFamily: palette.bodyFont,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: palette.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    fontFamily: palette.bodyFont,
-                    fontSize: 12.5,
-                    color: palette.textSecondary,
-                    height: 1.25,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Icon(
-            Icons.chevron_right_rounded,
-            color: palette.textSecondary,
-            size: 20,
-          ),
-        ],
       ),
     );
   }

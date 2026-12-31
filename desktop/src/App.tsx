@@ -75,6 +75,9 @@ interface DesktopStatus {
   gamepadDriverStatus: string;
   gamepadActive: boolean;
   gamepadError: string | null;
+  penActive: boolean;
+  penRegionMode: string;
+  penAspectLock: boolean;
   devices: PairedDevice[];
 }
 
@@ -121,6 +124,9 @@ const EMPTY_STATUS: DesktopStatus = {
   gamepadDriverStatus: "missing",
   gamepadActive: false,
   gamepadError: null,
+  penActive: false,
+  penRegionMode: "primaryMonitor",
+  penAspectLock: true,
   devices: [],
 };
 
@@ -570,7 +576,7 @@ export default function App() {
             </span>
           </button>
           <p className="limit-note">
-            v1.2.1 · Normal-permission mode: cannot control admin windows, UAC prompts, or the lock screen.
+            v2.0.0 · Normal-permission mode: cannot control admin windows, UAC prompts, or the lock screen.
           </p>
         </div>
       </aside>
@@ -983,19 +989,65 @@ export default function App() {
               <section className="panel">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
                   <div>
-                    <h2 className="section-title" style={{ fontSize: 17 }}>Drawing Tablet Pressure Probe (M12a)</h2>
+                    <h2 className="section-title" style={{ fontSize: 17 }}>Drawing Tablet (Windows Ink PT_PEN)</h2>
                     <p className="section-sub">
-                      Tests Windows Ink synthetic pen injection (<span className="mono">PT_PEN</span>, zero driver needed). Click the button, then click onto your blank canvas inside <strong>Windows Paint (Calligraphy / Watercolor brush)</strong>, <strong>Krita</strong>, or <strong>Blender Sculpt</strong> within 3 seconds.
+                      Maps phone pen strokes onto your screen with zero driver install. Choose whether the pad covers your primary display or all monitors, and lock aspect ratio so circles stay round.
                     </p>
                   </div>
                   <span className="pill">
-                    <span className={`dot ${penReport ? (penReport.ok ? "dot-ok" : "dot-danger") : "dot-muted"}`} />
-                    <span className="mono">{penTesting ? `${penCountdown}s…` : penReport ? (penReport.ok ? "OK" : "Error") : "Ready"}</span>
+                    <span className={`dot ${status.penActive ? "dot-ok" : "dot-muted"}`} />
+                    <span className="mono">{status.penActive ? "Pen active" : "Idle"}</span>
                   </span>
                 </div>
-                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
                   <button
-                    className="btn btn-signal btn-sm"
+                    className={`btn btn-sm ${status.penRegionMode !== "fullDesktop" ? "btn-signal" : ""}`}
+                    type="button"
+                    onClick={() =>
+                      void invoke<DesktopStatus>("set_pen_settings", {
+                        regionMode: "primaryMonitor",
+                        lockAspect: status.penAspectLock,
+                      }).then(setStatus)
+                    }
+                  >
+                    Primary Monitor
+                  </button>
+                  <button
+                    className={`btn btn-sm ${status.penRegionMode === "fullDesktop" ? "btn-signal" : ""}`}
+                    type="button"
+                    onClick={() =>
+                      void invoke<DesktopStatus>("set_pen_settings", {
+                        regionMode: "fullDesktop",
+                        lockAspect: status.penAspectLock,
+                      }).then(setStatus)
+                    }
+                  >
+                    Full Virtual Desktop
+                  </button>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={status.penAspectLock}
+                      onChange={(e) =>
+                        void invoke<DesktopStatus>("set_pen_settings", {
+                          regionMode: status.penRegionMode,
+                          lockAspect: e.target.checked,
+                        }).then(setStatus)
+                      }
+                    />
+                    Lock aspect ratio
+                  </label>
+                  <button
+                    className="btn btn-sm"
+                    type="button"
+                    onClick={() => void invoke<DesktopStatus>("reset_pen").then(setStatus)}
+                  >
+                    Release pen
+                  </button>
+                </div>
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 12 }}>
+                  <button
+                    className="btn btn-sm"
                     type="button"
                     disabled={penTesting}
                     onClick={() => void onRunPenTest()}
@@ -1006,6 +1058,9 @@ export default function App() {
                         : "Drawing tapered stroke…"
                       : "Test Pen Pressure (3s countdown)"}
                   </button>
+                  <span className="section-sub" style={{ margin: 0 }}>
+                    Diagnostics: Paint (Calligraphy / Watercolor), Krita, or Blender Sculpt.
+                  </span>
                 </div>
                 {penReport && (
                   <div className="diag-grid" style={{ marginTop: 4 }}>

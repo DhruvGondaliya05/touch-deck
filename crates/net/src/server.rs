@@ -29,15 +29,17 @@ use std::time::{Duration, Instant};
 use tokio::sync::{Notify, broadcast, oneshot};
 use touch_deck_input::{
     GamepadBackend, GamepadDriverStatus, GamepadState, InputBackend, InputKey, InputMediaKey,
-    InputMouseButton, NoopGamepadBackend, RumbleState,
+    InputMouseButton, NoopGamepadBackend, NoopPenBackend, PenBackend, PenRegionMode, PenState,
+    RumbleState, map_pen_to_pixels,
 };
 use touch_deck_protocol::{
     BlenderNavKind, BlenderStateInfo, CERT_FP_LEN, ControlFrame, DatagramFrame, DeckAction,
     DeckBundle, DeckTriggerMsg, DialStepMode, EventFrame, GamepadStateMsg, HEADER_LEN,
-    LaunchTarget, MAX_CONTROL_FRAME_LEN, MAX_DATAGRAM_LEN, MediaAction, MouseBtn, PROTOCOL_VERSION,
-    PairReply, PairStatus, PhoneDeckSyncMsg, PointerMove, PointerTracker, PongMsg, QrPayload,
-    ReconnectReply, ReconnectStatus, RollingWindow, SummaryStats, TrackerUpdate, TriggerPhase,
-    VirtualKey, decode_control_frame, decode_datagram, decode_event_frame, encode_deck_sync_msg,
+    LaunchTarget, MAX_CONTROL_FRAME_LEN, MAX_DATAGRAM_LEN, MediaAction, MouseBtn, PEN_BTN_BARREL,
+    PEN_BTN_ERASER, PEN_BTN_IN_CONTACT, PEN_BTN_IN_RANGE, PROTOCOL_VERSION, PairReply, PairStatus,
+    PenStateMsg, PhoneDeckSyncMsg, PointerMove, PointerTracker, PongMsg, QrPayload, ReconnectReply,
+    ReconnectStatus, RollingWindow, SummaryStats, TrackerUpdate, TriggerPhase, VirtualKey,
+    decode_control_frame, decode_datagram, decode_event_frame, encode_deck_sync_msg,
     encode_pair_reply, encode_pong, encode_reconnect_reply, hex_encode, parse_raw_version,
     to_phone_bundle,
 };
@@ -103,6 +105,9 @@ pub struct ServerMetrics {
     pub gamepad_driver_status: String,
     pub gamepad_active: bool,
     pub gamepad_error: Option<String>,
+    pub pen_active: bool,
+    pub pen_region_mode: String,
+    pub pen_aspect_lock: bool,
     pub recv_to_input: SummaryStats,
 }
 
@@ -144,6 +149,11 @@ struct SharedState<B: InputBackend + Send + 'static> {
     gamepad: Mutex<Box<dyn GamepadBackend>>,
     gamepad_seq: Mutex<Option<u32>>,
     gamepad_live: Mutex<LiveGamepadSnapshot>,
+    pen: Mutex<Box<dyn PenBackend>>,
+    pen_seq: Mutex<Option<u32>>,
+    pen_active: AtomicBool,
+    pen_region_mode: Mutex<PenRegionMode>,
+    pen_aspect_lock: AtomicBool,
     last_input_us: Arc<AtomicU64>,
     transfer: Mutex<Arc<TransferManager>>,
     input_stats: Mutex<RollingWindow<256>>,
@@ -168,6 +178,13 @@ impl<B: InputBackend + Send + 'static> SharedState<B> {
         if let Ok(mut live) = self.gamepad_live.lock() {
             *live = LiveGamepadSnapshot::default();
         }
+        if let Ok(mut pen) = self.pen.lock() {
+            pen.reset();
+        }
+        if let Ok(mut seq) = self.pen_seq.lock() {
+            *seq = None;
+        }
+        self.pen_active.store(false, Ordering::Relaxed);
         if let Ok(frame) = encode_deck_sync_msg(&PhoneDeckSyncMsg::GamepadRumble {
             large_motor: 0,
             small_motor: 0,
@@ -328,6 +345,11 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
             gamepad: Mutex::new(Box::new(NoopGamepadBackend)),
             gamepad_seq: Mutex::new(None),
             gamepad_live: Mutex::new(LiveGamepadSnapshot::default()),
+            pen: Mutex::new(Box::new(NoopPenBackend)),
+            pen_seq: Mutex::new(None),
+            pen_active: AtomicBool::new(false),
+            pen_region_mode: Mutex::new(PenRegionMode::PrimaryMonitor),
+            pen_aspect_lock: AtomicBool::new(true),
             last_input_us,
             transfer: Mutex::new(default_transfer),
             input_stats: Mutex::new(RollingWindow::new()),
@@ -511,6 +533,36 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
         if let Ok(mut seq) = self.shared.gamepad_seq.lock() {
             *seq = None;
         }
+    }
+
+    pub fn attach_pen_backend(&self, backend: Box<dyn PenBackend>) {
+        if let Ok(mut p) = self.shared.pen.lock() {
+            p.reset();
+            *p = backend;
+        }
+        if let Ok(mut seq) = self.shared.pen_seq.lock() {
+            *seq = None;
+        }
+        self.shared.pen_active.store(false, Ordering::Relaxed);
+    }
+
+    pub fn set_pen_settings(&self, mode: PenRegionMode, lock_aspect: bool) {
+        if let Ok(mut m) = self.shared.pen_region_mode.lock() {
+            *m = mode;
+        }
+        self.shared
+            .pen_aspect_lock
+            .store(lock_aspect, Ordering::Relaxed);
+    }
+
+    pub fn reset_pen(&self) {
+        if let Ok(mut p) = self.shared.pen.lock() {
+            p.reset();
+        }
+        if let Ok(mut seq) = self.shared.pen_seq.lock() {
+            *seq = None;
+        }
+        self.shared.pen_active.store(false, Ordering::Relaxed);
     }
 
     pub fn configure_transfer(
@@ -801,6 +853,14 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
             snap.gamepad_active = gp.is_active();
             snap.gamepad_error = st.error_message().map(|s| s.to_string());
         }
+        snap.pen_active = self.shared.pen_active.load(Ordering::Relaxed);
+        snap.pen_region_mode = self
+            .shared
+            .pen_region_mode
+            .lock()
+            .map(|m| m.as_str().to_string())
+            .unwrap_or_else(|_| "primaryMonitor".to_string());
+        snap.pen_aspect_lock = self.shared.pen_aspect_lock.load(Ordering::Relaxed);
         snap.paused = self.is_paused();
         snap
     }
@@ -1482,6 +1542,9 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
                     Ok(EventFrame::GamepadStateReliable(gp_msg)) => {
                         apply_gamepad_state(&ev_shared, gp_msg, true);
                     }
+                    Ok(EventFrame::PenStateReliable(pen_msg)) => {
+                        apply_pen_state(&ev_shared, pen_msg, true);
+                    }
                     Ok(EventFrame::Bye) => break,
                     Err(_) => {
                         if let Ok(mut tel) = ev_shared.telemetry.lock() {
@@ -1574,6 +1637,9 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
                 }
                 DatagramFrame::GamepadState(gp_msg) => {
                     apply_gamepad_state(&dg_shared, gp_msg, false);
+                }
+                DatagramFrame::PenState(pen_msg) => {
+                    apply_pen_state(&dg_shared, pen_msg, false);
                 }
             }
             if count & 0x0F == 0
@@ -1781,6 +1847,79 @@ fn apply_gamepad_state<B: InputBackend + Send + 'static>(
             gp.reset();
         } else {
             gp.set_state(state);
+        }
+    }
+}
+
+fn apply_pen_state<B: InputBackend + Send + 'static>(
+    shared: &Arc<SharedState<B>>,
+    msg: PenStateMsg,
+    is_reliable: bool,
+) {
+    if shared.paused.load(Ordering::Relaxed) {
+        return;
+    }
+    let in_range = (msg.flags & PEN_BTN_IN_RANGE) != 0;
+    let in_contact = (msg.flags & PEN_BTN_IN_CONTACT) != 0;
+    let is_neutral_reset = is_reliable && !in_range && !in_contact && msg.seq == 0;
+
+    let should_apply = {
+        let Ok(mut last_guard) = shared.pen_seq.lock() else {
+            return;
+        };
+        if is_neutral_reset {
+            *last_guard = None;
+            true
+        } else if let Some(last) = *last_guard {
+            let diff = msg.seq.wrapping_sub(last);
+            if diff == 0 || diff >= 0x8000_0000 {
+                if let Ok(mut tel) = shared.telemetry.lock() {
+                    tel.ignored_stale += 1;
+                }
+                false
+            } else {
+                *last_guard = Some(msg.seq);
+                true
+            }
+        } else {
+            *last_guard = Some(msg.seq);
+            true
+        }
+    };
+    if !should_apply {
+        return;
+    }
+
+    let mode = shared
+        .pen_region_mode
+        .lock()
+        .map(|m| *m)
+        .unwrap_or(PenRegionMode::PrimaryMonitor);
+    let lock_aspect = shared.pen_aspect_lock.load(Ordering::Relaxed);
+
+    if let Ok(mut pen) = shared.pen.lock() {
+        if is_neutral_reset {
+            pen.reset();
+            shared.pen_active.store(false, Ordering::Relaxed);
+        } else {
+            let rect = pen.region_rect(mode);
+            // Phone sends coords normalized inside its own aspect guide (16:9).
+            let (x_px, y_px) = map_pen_to_pixels(msg.x, msg.y, rect, 16.0 / 9.0, lock_aspect);
+            let state = PenState {
+                in_range: in_range || in_contact,
+                in_contact,
+                barrel: (msg.flags & PEN_BTN_BARREL) != 0,
+                eraser: (msg.flags & PEN_BTN_ERASER) != 0,
+                x_px,
+                y_px,
+                pressure: msg.pressure,
+                tilt_x: msg.tilt_x,
+                tilt_y: msg.tilt_y,
+            };
+            let _ = pen.apply(state);
+            shared
+                .pen_active
+                .store(in_range || in_contact, Ordering::Relaxed);
         }
     }
 }

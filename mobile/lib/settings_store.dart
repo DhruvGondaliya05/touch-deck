@@ -16,6 +16,12 @@ class TouchDeckSettings {
     this.naturalScroll = true,
     this.leftHanded = false,
     this.haptics = true,
+    this.tabletPressureMode = 'speed',
+    this.tabletPressureCurve = 'linear',
+    this.tabletConstantPressure = 0.65,
+    this.tabletRailOnRight = false,
+    this.tabletPalmRejection = true,
+    this.tabletAspectGuide = true,
   });
 
   final TouchDeckThemeId themeId;
@@ -25,6 +31,12 @@ class TouchDeckSettings {
   final bool naturalScroll;
   final bool leftHanded;
   final bool haptics;
+  final String tabletPressureMode;
+  final String tabletPressureCurve;
+  final double tabletConstantPressure;
+  final bool tabletRailOnRight;
+  final bool tabletPalmRejection;
+  final bool tabletAspectGuide;
 
   TouchDeckSettings copyWith({
     TouchDeckThemeId? themeId,
@@ -34,6 +46,12 @@ class TouchDeckSettings {
     bool? naturalScroll,
     bool? leftHanded,
     bool? haptics,
+    String? tabletPressureMode,
+    String? tabletPressureCurve,
+    double? tabletConstantPressure,
+    bool? tabletRailOnRight,
+    bool? tabletPalmRejection,
+    bool? tabletAspectGuide,
   }) {
     return TouchDeckSettings(
       themeId: themeId ?? this.themeId,
@@ -43,6 +61,13 @@ class TouchDeckSettings {
       naturalScroll: naturalScroll ?? this.naturalScroll,
       leftHanded: leftHanded ?? this.leftHanded,
       haptics: haptics ?? this.haptics,
+      tabletPressureMode: tabletPressureMode ?? this.tabletPressureMode,
+      tabletPressureCurve: tabletPressureCurve ?? this.tabletPressureCurve,
+      tabletConstantPressure:
+          tabletConstantPressure ?? this.tabletConstantPressure,
+      tabletRailOnRight: tabletRailOnRight ?? this.tabletRailOnRight,
+      tabletPalmRejection: tabletPalmRejection ?? this.tabletPalmRejection,
+      tabletAspectGuide: tabletAspectGuide ?? this.tabletAspectGuide,
     );
   }
 
@@ -54,6 +79,12 @@ class TouchDeckSettings {
     'naturalScroll': naturalScroll,
     'leftHanded': leftHanded,
     'haptics': haptics,
+    'tabletPressureMode': tabletPressureMode,
+    'tabletPressureCurve': tabletPressureCurve,
+    'tabletConstantPressure': tabletConstantPressure,
+    'tabletRailOnRight': tabletRailOnRight,
+    'tabletPalmRejection': tabletPalmRejection,
+    'tabletAspectGuide': tabletAspectGuide,
   };
 
   factory TouchDeckSettings.fromJson(Map<String, dynamic> json) {
@@ -80,6 +111,35 @@ class TouchDeckSettings {
           ? json['leftHanded'] as bool
           : false,
       haptics: json['haptics'] is bool ? json['haptics'] as bool : true,
+      tabletPressureMode:
+          const {
+            'speed',
+            'slider',
+            'autoStylus',
+            'size',
+          }.contains(json['tabletPressureMode']?.toString())
+          ? json['tabletPressureMode'].toString()
+          : 'speed',
+      tabletPressureCurve:
+          const {
+            'soft',
+            'linear',
+            'firm',
+          }.contains(json['tabletPressureCurve']?.toString())
+          ? json['tabletPressureCurve'].toString()
+          : 'linear',
+      tabletConstantPressure: (json['tabletConstantPressure'] is num)
+          ? (json['tabletConstantPressure'] as num).toDouble().clamp(0.1, 1.0)
+          : 0.65,
+      tabletRailOnRight: json['tabletRailOnRight'] is bool
+          ? json['tabletRailOnRight'] as bool
+          : false,
+      tabletPalmRejection: json['tabletPalmRejection'] is bool
+          ? json['tabletPalmRejection'] as bool
+          : true,
+      tabletAspectGuide: json['tabletAspectGuide'] is bool
+          ? json['tabletAspectGuide'] as bool
+          : true,
     );
   }
 }

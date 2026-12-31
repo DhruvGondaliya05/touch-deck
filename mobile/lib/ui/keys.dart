@@ -33,6 +33,9 @@ class TdKey {
   static const int keyB = 39;
 
   static const int f5 = 74;
+
+  static const int bracketLeft = 92;
+  static const int bracketRight = 93;
 }
 
 class TdMedia {

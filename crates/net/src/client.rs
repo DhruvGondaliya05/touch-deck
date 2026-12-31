@@ -14,11 +14,11 @@ use touch_deck_protocol::{
     BlenderCmd, BlenderCmdMsg, BlenderNavKind, BlenderNavMsg, CERT_FP_LEN, ClockEstimator,
     ControlFrame, DeckTriggerMsg, GamepadStateMsg, HEADER_LEN, KeyEventMsg, MAX_CONTROL_FRAME_LEN,
     MAX_UNICODE_TEXT_BYTES, MediaAction, MouseBtn, MouseButtonMsg, PairRequest, PairStatus,
-    PhoneDeckSyncMsg, PingMsg, PointerEnd, PointerMove, QrPayload, ReconnectHello, ReconnectStatus,
-    RollingWindow, SummaryStats, TriggerPhase, VirtualKey, decode_control_frame,
+    PenStateMsg, PhoneDeckSyncMsg, PingMsg, PointerEnd, PointerMove, QrPayload, ReconnectHello,
+    ReconnectStatus, RollingWindow, SummaryStats, TriggerPhase, VirtualKey, decode_control_frame,
     encode_blender_cmd, encode_blender_nav, encode_bye, encode_deck_trigger, encode_gamepad_state,
     encode_heartbeat, encode_key_event, encode_media_key, encode_mouse_button, encode_pair_request,
-    encode_ping, encode_pointer_end, encode_pointer_move, encode_reconnect_hello,
+    encode_pen_state, encode_ping, encode_pointer_end, encode_pointer_move, encode_reconnect_hello,
     encode_scroll_end, encode_scroll_move, encode_unicode_text, encode_zoom_step, hex_decode_exact,
     parse_deck_sync_len,
 };
@@ -81,6 +81,7 @@ enum OutgoingEvent {
     DeckTrigger(DeckTriggerMsg),
     BlenderCommand(BlenderCmdMsg),
     GamepadStateReliable(GamepadStateMsg),
+    PenStateReliable(PenStateMsg),
     Bye,
 }
 
@@ -448,6 +449,9 @@ impl TouchDeckClient {
                     OutgoingEvent::GamepadStateReliable(gp) => {
                         write_framed(&mut ev_send, &encode_gamepad_state(gp, true)).await
                     }
+                    OutgoingEvent::PenStateReliable(pen) => {
+                        write_framed(&mut ev_send, &encode_pen_state(pen, true)).await
+                    }
                     OutgoingEvent::Bye => {
                         let _ = write_framed(&mut ev_send, &encode_bye()).await;
                         break;
@@ -792,6 +796,16 @@ impl TouchDeckClient {
 
     pub fn send_gamepad_state_reliable(&self, msg: GamepadStateMsg) {
         let _ = self.event_tx.send(OutgoingEvent::GamepadStateReliable(msg));
+    }
+
+    #[inline]
+    pub fn send_pen_state(&self, msg: PenStateMsg) {
+        let bytes = encode_pen_state(msg, false);
+        let _ = self.conn.send_datagram(bytes.to_vec().into());
+    }
+
+    pub fn send_pen_state_reliable(&self, msg: PenStateMsg) {
+        let _ = self.event_tx.send(OutgoingEvent::PenStateReliable(msg));
     }
 
     pub fn gamepad_rumble(&self) -> GamepadRumbleClientState {

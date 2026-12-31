@@ -1048,8 +1048,8 @@ class HubControllersTab extends StatelessWidget {
             p,
             icon: Icons.draw_outlined,
             title: 'Drawing Tablet',
-            subtitle: 'Pressure Probe (12a) — works offline with finger or pen',
-            onCustomTap: onOpenPenProbe,
+            subtitle: 'Speed taper, slider, stylus pressure & Express Keys',
+            target: ActiveController.tablet,
           ),
           _groupHeader(p, 'Decks'),
           _cardRow(
@@ -1552,7 +1552,7 @@ class HubSettingsTab extends StatelessWidget {
                 ],
                 const SizedBox(height: 12),
                 Text(
-                  'Touch Deck v2.0.0-dev (Milestone 12a Probe) · Protocol v1\nMIT License — Copyright (c) 2026 Dhruv Gondaliya.\nLocal Wi-Fi only · No accounts, cloud, or analytics.',
+                  'Touch Deck v2.0.0 · Protocol v1\nMIT License — Copyright (c) 2026 Dhruv Gondaliya.\nLocal Wi-Fi only · No accounts, cloud, or analytics.',
                   style: TextStyle(
                     fontFamily: p.bodyFont,
                     fontSize: 12,

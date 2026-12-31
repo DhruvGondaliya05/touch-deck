@@ -8,7 +8,8 @@ use touch_deck_net::{
     serialize_identity_blob,
 };
 use touch_deck_protocol::{
-    BlenderCmd, BlenderNavKind, GamepadStateMsg, MediaAction, MouseBtn, TriggerPhase, VirtualKey,
+    BlenderCmd, BlenderNavKind, GamepadStateMsg, MediaAction, MouseBtn, PenStateMsg, TriggerPhase,
+    VirtualKey,
 };
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
@@ -416,6 +417,50 @@ pub fn send_gamepad_state_reliable(
                 right_x,
                 right_y,
                 flags,
+            });
+        }
+    }
+}
+
+/// Send a loss-tolerant drawing-tablet pen state datagram.
+#[flutter_rust_bridge::frb(sync)]
+pub fn send_pen_state(seq: u32, flags: u8, x: u16, y: u16, pressure: u16, tilt_x: i8, tilt_y: i8) {
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            client.send_pen_state(PenStateMsg {
+                seq,
+                flags,
+                x,
+                y,
+                pressure,
+                tilt_x,
+                tilt_y,
+            });
+        }
+    }
+}
+
+/// Send a reliable drawing-tablet pen state (pen up / lift / neutral reset).
+#[flutter_rust_bridge::frb(sync)]
+pub fn send_pen_state_reliable(
+    seq: u32,
+    flags: u8,
+    x: u16,
+    y: u16,
+    pressure: u16,
+    tilt_x: i8,
+    tilt_y: i8,
+) {
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            client.send_pen_state_reliable(PenStateMsg {
+                seq,
+                flags,
+                x,
+                y,
+                pressure,
+                tilt_x,
+                tilt_y,
             });
         }
     }

@@ -208,6 +208,44 @@ void sendGamepadStateReliable({
   flags: flags,
 );
 
+/// Send a loss-tolerant drawing-tablet pen state datagram.
+void sendPenState({
+  required int seq,
+  required int flags,
+  required int x,
+  required int y,
+  required int pressure,
+  required int tiltX,
+  required int tiltY,
+}) => RustLib.instance.api.crateApiSendPenState(
+  seq: seq,
+  flags: flags,
+  x: x,
+  y: y,
+  pressure: pressure,
+  tiltX: tiltX,
+  tiltY: tiltY,
+);
+
+/// Send a reliable drawing-tablet pen state (pen up / lift / neutral reset).
+void sendPenStateReliable({
+  required int seq,
+  required int flags,
+  required int x,
+  required int y,
+  required int pressure,
+  required int tiltX,
+  required int tiltY,
+}) => RustLib.instance.api.crateApiSendPenStateReliable(
+  seq: seq,
+  flags: flags,
+  x: x,
+  y: y,
+  pressure: pressure,
+  tiltX: tiltX,
+  tiltY: tiltY,
+);
+
 /// Poll the latest game vibration (rumble) update pushed over Stream C.
 GamepadRumbleSnapshot getGamepadRumble() =>
     RustLib.instance.api.crateApiGetGamepadRumble();

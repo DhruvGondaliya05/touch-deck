@@ -41,11 +41,123 @@ impl PenState {
     }
 }
 
+/// Which screen region the phone drawing surface maps onto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PenRegionMode {
+    #[default]
+    PrimaryMonitor,
+    FullDesktop,
+}
+
+impl PenRegionMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PrimaryMonitor => "primaryMonitor",
+            Self::FullDesktop => "fullDesktop",
+        }
+    }
+
+    pub fn from_code(s: &str) -> Self {
+        match s {
+            "fullDesktop" => Self::FullDesktop,
+            _ => Self::PrimaryMonitor,
+        }
+    }
+}
+
+/// Screen pixel bounds for mapping normalized pen coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScreenRect {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl ScreenRect {
+    pub fn aspect(self) -> f32 {
+        (self.width.max(1) as f32) / (self.height.max(1) as f32)
+    }
+}
+
+/// Maps normalized `(0..=65535)` pen coordinates into screen pixel coordinates.
+/// When `lock_aspect` is true and `canvas_aspect` differs from the target
+/// monitor aspect ratio, coordinates fit inside the centered inscribed rect so
+/// circles stay round (no horizontal/vertical stretching).
+pub fn map_pen_to_pixels(
+    x_u16: u16,
+    y_u16: u16,
+    region: ScreenRect,
+    canvas_aspect: f32,
+    lock_aspect: bool,
+) -> (i32, i32) {
+    let w = region.width.max(1);
+    let h = region.height.max(1);
+    let nx = f32::from(x_u16) / 65535.0;
+    let ny = f32::from(y_u16) / 65535.0;
+
+    if !lock_aspect || canvas_aspect <= 0.1 {
+        let px = region.left + (nx * (w - 1) as f32).round() as i32;
+        let py = region.top + (ny * (h - 1) as f32).round() as i32;
+        return (
+            px.clamp(region.left, region.left + w - 1),
+            py.clamp(region.top, region.top + h - 1),
+        );
+    }
+
+    let target_aspect = region.aspect();
+    let (draw_w, draw_h, off_x, off_y) = if canvas_aspect > target_aspect {
+        // Canvas is wider than monitor: fit full height, pillarbox horizontally.
+        let inner_w = target_aspect / canvas_aspect;
+        (inner_w, 1.0, (1.0 - inner_w) * 0.5, 0.0)
+    } else {
+        // Canvas is taller than monitor: fit full width, letterbox vertically.
+        let inner_h = canvas_aspect / target_aspect;
+        (1.0, inner_h, 0.0, (1.0 - inner_h) * 0.5)
+    };
+
+    let ux = ((nx - off_x) / draw_w).clamp(0.0, 1.0);
+    let uy = ((ny - off_y) / draw_h).clamp(0.0, 1.0);
+    let px = region.left + (ux * (w - 1) as f32).round() as i32;
+    let py = region.top + (uy * (h - 1) as f32).round() as i32;
+    (
+        px.clamp(region.left, region.left + w - 1),
+        py.clamp(region.top, region.top + h - 1),
+    )
+}
+
 /// Abstract synthetic pen injection interface.
 pub trait PenBackend: Send {
     fn backend_name(&self) -> &'static str;
+    fn region_rect(&self, mode: PenRegionMode) -> ScreenRect;
     fn apply(&mut self, state: PenState) -> Result<(), String>;
     fn reset(&mut self);
+}
+
+/// Safe no-op backend for non-Windows targets or disabled mode.
+#[derive(Debug, Default)]
+pub struct NoopPenBackend;
+
+impl PenBackend for NoopPenBackend {
+    fn backend_name(&self) -> &'static str {
+        "NoopPenBackend"
+    }
+
+    fn region_rect(&self, _mode: PenRegionMode) -> ScreenRect {
+        ScreenRect {
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+        }
+    }
+
+    fn apply(&mut self, _state: PenState) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn reset(&mut self) {}
 }
 
 /// Measured result returned by the Phase 12a Windows Ink `PT_PEN` self-test.
@@ -76,6 +188,23 @@ pub struct FakePenBackend {
 impl PenBackend for FakePenBackend {
     fn backend_name(&self) -> &'static str {
         "FakePenBackend"
+    }
+
+    fn region_rect(&self, mode: PenRegionMode) -> ScreenRect {
+        match mode {
+            PenRegionMode::PrimaryMonitor => ScreenRect {
+                left: 0,
+                top: 0,
+                width: 1920,
+                height: 1080,
+            },
+            PenRegionMode::FullDesktop => ScreenRect {
+                left: -1920,
+                top: 0,
+                width: 3840,
+                height: 1080,
+            },
+        }
     }
 
     fn apply(&mut self, state: PenState) -> Result<(), String> {
@@ -116,7 +245,8 @@ mod win_impl {
         POINTER_INFO, POINTER_PEN_INFO,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetSystemMetrics, PT_PEN, SM_CXSCREEN, SM_CYSCREEN,
+        GetSystemMetrics, PT_PEN, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN,
+        SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
     };
 
     const PEN_FLAG_BARREL: u32 = 0x0001;
@@ -216,6 +346,23 @@ mod win_impl {
     impl PenBackend for WindowsPenBackend {
         fn backend_name(&self) -> &'static str {
             "Windows Ink Synthetic Pen (PT_PEN)"
+        }
+
+        fn region_rect(&self, mode: super::PenRegionMode) -> super::ScreenRect {
+            match mode {
+                super::PenRegionMode::PrimaryMonitor => super::ScreenRect {
+                    left: 0,
+                    top: 0,
+                    width: unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1),
+                    height: unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1),
+                },
+                super::PenRegionMode::FullDesktop => super::ScreenRect {
+                    left: unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) },
+                    top: unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) },
+                    width: unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) }.max(1),
+                    height: unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) }.max(1),
+                },
+            }
         }
 
         fn apply(&mut self, state: PenState) -> Result<(), String> {
@@ -441,5 +588,38 @@ mod tests {
         assert_eq!(pen.forced_up_on_reset, 1);
         assert!(!pen.states.last().unwrap().in_contact);
         assert_eq!(pen.states.last().unwrap().pressure, 0);
+    }
+
+    #[test]
+    fn region_mapping_respects_virtual_desktop_and_aspect_lock() {
+        let primary = ScreenRect {
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+        };
+        assert_eq!(map_pen_to_pixels(0, 0, primary, 16.0 / 9.0, true), (0, 0));
+        assert_eq!(
+            map_pen_to_pixels(65535, 65535, primary, 16.0 / 9.0, true),
+            (1919, 1079)
+        );
+        // Wider phone canvas (20:9 vs 16:9) pillarboxes left/right symmetrically.
+        let (left_edge_x, _) = map_pen_to_pixels(0, 32768, primary, 20.0 / 9.0, true);
+        let (center_x, center_y) = map_pen_to_pixels(32768, 32768, primary, 20.0 / 9.0, true);
+        assert_eq!(left_edge_x, 0);
+        assert!((center_x - 960).abs() <= 1);
+        assert!((center_y - 540).abs() <= 1);
+
+        let dual = ScreenRect {
+            left: -1920,
+            top: 0,
+            width: 3840,
+            height: 1080,
+        };
+        assert_eq!(map_pen_to_pixels(0, 0, dual, 2.0, false), (-1920, 0));
+        assert_eq!(
+            map_pen_to_pixels(65535, 65535, dual, 2.0, false),
+            (1919, 1079)
+        );
     }
 }

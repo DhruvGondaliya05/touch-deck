@@ -21,6 +21,7 @@ import 'ui/hub_tabs.dart';
 import 'ui/pen_probe_screen.dart';
 import 'ui/presentation_screen.dart';
 import 'ui/share_screen.dart';
+import 'ui/tablet_screen.dart';
 import 'ui/tactile.dart';
 import 'ui/trackpad_screen.dart';
 
@@ -515,11 +516,28 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   void _exitControllerToHub() {
     if (_activeController == ActiveController.gamepad) {
       _zeroGamepad();
+    } else if (_activeController == ActiveController.tablet) {
+      _zeroPen();
     }
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     if (mounted) {
       setState(() => _activeController = null);
     }
+  }
+
+  void _zeroPen() {
+    if (widget.initError != null) return;
+    try {
+      rust.sendPenStateReliable(
+        seq: 0,
+        flags: 0,
+        x: 0,
+        y: 0,
+        pressure: 0,
+        tiltX: 0,
+        tiltY: 0,
+      );
+    } catch (_) {}
   }
 
   void _zeroGamepad() {
@@ -1017,6 +1035,22 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     final activeScreen = KeyedSubtree(
       key: ValueKey(ctl),
       child: switch (ctl) {
+        ActiveController.tablet => TabletScreen(
+          pcName: _pairedPc?.pcName ?? 'PC',
+          palette: p,
+          settings: widget.settings,
+          onSettingsChanged: widget.onSettingsChanged,
+          rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
+          onBackToHome: _exitControllerToHub,
+          onToggleOrientation: _toggleOrientation,
+          onOpenProbe: () {
+            _zeroPen();
+            setState(() {
+              _activeController = null;
+              _showPenProbe = true;
+            });
+          },
+        ),
         ActiveController.presentation => PresentationScreen(
           pcName: _pairedPc?.pcName ?? 'PC',
           palette: p,

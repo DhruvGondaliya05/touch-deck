@@ -11,7 +11,12 @@ pub use gamepad::{
     FakeGamepadBackend, GamepadBackend, GamepadDriverStatus, GamepadState, NoopGamepadBackend,
     RumbleState, create_default_gamepad_backend, gp_btn,
 };
-pub use pen::{FakePenBackend, PenBackend, PenState, PenTestReport, run_tapered_pen_test};
+#[cfg(windows)]
+pub use pen::WindowsPenBackend;
+pub use pen::{
+    FakePenBackend, NoopPenBackend, PenBackend, PenRegionMode, PenState, PenTestReport, ScreenRect,
+    map_pen_to_pixels, run_tapered_pen_test,
+};
 
 #[cfg(all(windows, feature = "vigem"))]
 mod vigem_backend;

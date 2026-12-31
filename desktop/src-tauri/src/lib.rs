@@ -16,7 +16,8 @@ use tauri::{
 };
 use tokio::runtime::Runtime;
 use touch_deck_input::{
-    PenTestReport, WindowsInputBackend, create_default_gamepad_backend, run_tapered_pen_test,
+    PenRegionMode, PenTestReport, WindowsInputBackend, WindowsPenBackend,
+    create_default_gamepad_backend, run_tapered_pen_test,
 };
 use touch_deck_net::{
     BlenderBridge, ConnectionDoctorReport, DEFAULT_BLENDER_BRIDGE_PORT, DEFAULT_PORT,
@@ -108,6 +109,9 @@ struct DesktopStatus {
     gamepad_driver_status: String,
     gamepad_active: bool,
     gamepad_error: Option<String>,
+    pen_active: bool,
+    pen_region_mode: String,
+    pen_aspect_lock: bool,
     devices: Vec<PairedDeviceDto>,
 }
 
@@ -179,6 +183,9 @@ impl DesktopStatus {
             gamepad_driver_status: m.gamepad_driver_status,
             gamepad_active: m.gamepad_active,
             gamepad_error: m.gamepad_error,
+            pen_active: m.pen_active,
+            pen_region_mode: m.pen_region_mode,
+            pen_aspect_lock: m.pen_aspect_lock,
             devices: devices.into_iter().map(Into::into).collect(),
         }
     }
@@ -245,6 +252,7 @@ impl AppState {
             srv.attach_blender_bridge(Arc::clone(br));
         }
         srv.attach_gamepad_backend(create_default_gamepad_backend());
+        srv.attach_pen_backend(Box::new(WindowsPenBackend::new()));
         srv.configure_transfer(
             Some(clipboard::downloads_touch_deck_dir()),
             Some(Arc::new(clipboard::write_clipboard_text)),
@@ -756,6 +764,30 @@ fn set_auto_accept_files(enabled: bool, state: State<'_, AppState>) {
 }
 
 #[tauri::command]
+fn set_pen_settings(
+    state: State<'_, AppState>,
+    region_mode: String,
+    lock_aspect: bool,
+) -> DesktopStatus {
+    if let Ok(guard) = state.server.lock()
+        && let Some(srv) = guard.as_ref()
+    {
+        srv.set_pen_settings(PenRegionMode::from_code(&region_mode), lock_aspect);
+    }
+    state.status()
+}
+
+#[tauri::command]
+fn reset_pen(state: State<'_, AppState>) -> DesktopStatus {
+    if let Ok(guard) = state.server.lock()
+        && let Some(srv) = guard.as_ref()
+    {
+        srv.reset_pen();
+    }
+    state.status()
+}
+
+#[tauri::command]
 async fn run_pen_self_test() -> Result<PenTestReport, String> {
     tauri::async_runtime::spawn_blocking(|| {
         std::thread::sleep(std::time::Duration::from_secs(3));
@@ -923,7 +955,7 @@ pub fn run() {
                 .items(&[&show_item, &pause_item, &quit_item])
                 .build()?;
             let mut tray = TrayIconBuilder::new()
-                .tooltip("Touch Deck v1.2.1")
+                .tooltip("Touch Deck v2.0.0")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app_handle, ev| match ev.id().as_ref() {
@@ -1020,6 +1052,8 @@ pub fn run() {
             cancel_file_transfer,
             set_auto_accept_files,
             open_downloads_folder,
+            set_pen_settings,
+            reset_pen,
             run_pen_self_test,
             run_connection_doctor,
         ])

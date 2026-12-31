@@ -33,6 +33,70 @@ mod tests {
     }
 
     #[test]
+    fn pen_state_round_trip_and_validation() {
+        let msg = PenStateMsg {
+            seq: 17,
+            flags: PEN_BTN_IN_CONTACT | PEN_BTN_BARREL,
+            x: 32768,
+            y: 16384,
+            pressure: 780,
+            tilt_x: -24,
+            tilt_y: 45,
+        };
+        let dg = encode_pen_state(msg, false);
+        assert_eq!(dg.len(), PEN_STATE_LEN);
+        let expected = PenStateMsg {
+            flags: msg.flags | PEN_BTN_IN_RANGE,
+            ..msg
+        };
+        assert_eq!(decode_datagram(&dg), Ok(DatagramFrame::PenState(expected)));
+
+        let rel = encode_pen_state(PenStateMsg::lifted(18), true);
+        assert_eq!(
+            decode_event_frame(&rel),
+            Ok(EventFrame::PenStateReliable(PenStateMsg::lifted(18)))
+        );
+
+        let mut bad_flag = dg;
+        bad_flag[9] = 0x80;
+        assert_eq!(
+            decode_datagram(&bad_flag),
+            Err(ProtocolError::InvalidPayload)
+        );
+
+        let mut bad_pressure = dg;
+        bad_pressure[14..16].copy_from_slice(&1500u16.to_le_bytes());
+        assert_eq!(
+            decode_datagram(&bad_pressure),
+            Err(ProtocolError::InvalidPayload)
+        );
+
+        let mut bad_tilt = dg;
+        bad_tilt[16] = (-100i8) as u8;
+        assert_eq!(
+            decode_datagram(&bad_tilt),
+            Err(ProtocolError::InvalidPayload)
+        );
+
+        let mut clamped = msg;
+        clamped.pressure = 5000;
+        clamped.tilt_x = 120;
+        clamped.tilt_y = -120;
+        let enc_clamped = encode_pen_state(clamped, false);
+        let decoded = decode_datagram(&enc_clamped).unwrap();
+        assert_eq!(
+            decoded,
+            DatagramFrame::PenState(PenStateMsg {
+                pressure: PEN_MAX_PRESSURE_U16,
+                tilt_x: PEN_MAX_TILT_I8,
+                tilt_y: PEN_MIN_TILT_I8,
+                flags: msg.flags | PEN_BTN_IN_RANGE,
+                ..msg
+            })
+        );
+    }
+
+    #[test]
     fn rejects_malformed_or_oversized_frames() {
         assert_eq!(decode_pointer_move(&[]), Err(ProtocolError::Truncated));
         assert_eq!(

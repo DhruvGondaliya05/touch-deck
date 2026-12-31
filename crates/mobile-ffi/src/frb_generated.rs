@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1283073432;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -751948134;
 
 // Section: executor
 
@@ -889,6 +889,98 @@ fn wire__crate__api__send_mouse_button_impl(
         },
     )
 }
+fn wire__crate__api__send_pen_state_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "send_pen_state",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_seq = <u32>::sse_decode(&mut deserializer);
+            let api_flags = <u8>::sse_decode(&mut deserializer);
+            let api_x = <u16>::sse_decode(&mut deserializer);
+            let api_y = <u16>::sse_decode(&mut deserializer);
+            let api_pressure = <u16>::sse_decode(&mut deserializer);
+            let api_tilt_x = <i8>::sse_decode(&mut deserializer);
+            let api_tilt_y = <i8>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>({
+                    crate::api::send_pen_state(
+                        api_seq,
+                        api_flags,
+                        api_x,
+                        api_y,
+                        api_pressure,
+                        api_tilt_x,
+                        api_tilt_y,
+                    );
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__send_pen_state_reliable_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "send_pen_state_reliable",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_seq = <u32>::sse_decode(&mut deserializer);
+            let api_flags = <u8>::sse_decode(&mut deserializer);
+            let api_x = <u16>::sse_decode(&mut deserializer);
+            let api_y = <u16>::sse_decode(&mut deserializer);
+            let api_pressure = <u16>::sse_decode(&mut deserializer);
+            let api_tilt_x = <i8>::sse_decode(&mut deserializer);
+            let api_tilt_y = <i8>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>({
+                    crate::api::send_pen_state_reliable(
+                        api_seq,
+                        api_flags,
+                        api_x,
+                        api_y,
+                        api_pressure,
+                        api_tilt_x,
+                        api_tilt_y,
+                    );
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__send_pointer_end_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1267,6 +1359,13 @@ impl SseDecode for i64 {
     }
 }
 
+impl SseDecode for i8 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_i8().unwrap()
+    }
+}
+
 impl SseDecode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1449,15 +1548,17 @@ fn pde_ffi_dispatcher_sync_impl(
         23 => wire__crate__api__send_key_event_impl(ptr, rust_vec_len, data_len),
         24 => wire__crate__api__send_media_key_impl(ptr, rust_vec_len, data_len),
         25 => wire__crate__api__send_mouse_button_impl(ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__send_pointer_end_impl(ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__send_pointer_move_impl(ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__send_scroll_end_impl(ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__send_scroll_move_impl(ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__send_unicode_text_impl(ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__send_zoom_step_impl(ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__set_transfer_auto_accept_impl(ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__set_transfer_receive_dir_impl(ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__take_incoming_clipboard_impl(ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__send_pen_state_impl(ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__send_pen_state_reliable_impl(ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__send_pointer_end_impl(ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__send_pointer_move_impl(ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__send_scroll_end_impl(ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__send_scroll_move_impl(ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__send_unicode_text_impl(ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__send_zoom_step_impl(ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__set_transfer_auto_accept_impl(ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__set_transfer_receive_dir_impl(ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__take_incoming_clipboard_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1677,6 +1778,13 @@ impl SseEncode for i64 {
     }
 }
 
+impl SseEncode for i8 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_i8(self).unwrap();
+    }
+}
+
 impl SseEncode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1798,3 +1906,27 @@ mod io {
 }
 #[cfg(not(target_family = "wasm"))]
 pub use io::*;
+
+/// cbindgen:ignore
+#[cfg(target_family = "wasm")]
+mod web {
+    // This file is automatically generated, so please do not edit it.
+    // @generated by `flutter_rust_bridge`@ 2.13.0.
+
+    // Section: imports
+
+    use super::*;
+    use flutter_rust_bridge::for_generated::byteorder::{
+        NativeEndian, ReadBytesExt, WriteBytesExt,
+    };
+    use flutter_rust_bridge::for_generated::wasm_bindgen;
+    use flutter_rust_bridge::for_generated::wasm_bindgen::prelude::*;
+    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+    use flutter_rust_bridge::{Handler, IntoIntoDart};
+
+    // Section: boilerplate
+
+    flutter_rust_bridge::frb_generated_boilerplate_web!();
+}
+#[cfg(target_family = "wasm")]
+pub use web::*;

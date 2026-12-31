@@ -95,10 +95,24 @@ pub enum MsgTag {
     BlenderCommand = 22,
     GamepadState = 23,
     GamepadStateReliable = 24,
+    PenState = 25,
+    PenStateReliable = 26,
 }
 
 /// Fixed size of a `GamepadState` / `GamepadStateReliable` frame (full current state).
 pub const GAMEPAD_STATE_LEN: usize = HEADER_LEN + 4 + 2 + 1 + 1 + 2 + 2 + 2 + 2 + 1; // 22
+
+/// Fixed size of a `PenState` / `PenStateReliable` frame (full current pen state).
+pub const PEN_STATE_LEN: usize = HEADER_LEN + 4 + 1 + 2 + 2 + 2 + 1 + 1; // 18
+
+pub const PEN_BTN_IN_RANGE: u8 = 0x01;
+pub const PEN_BTN_IN_CONTACT: u8 = 0x02;
+pub const PEN_BTN_BARREL: u8 = 0x04;
+pub const PEN_BTN_ERASER: u8 = 0x08;
+pub const PEN_VALID_FLAGS_MASK: u8 = 0x0F;
+pub const PEN_MAX_PRESSURE_U16: u16 = 1024;
+pub const PEN_MIN_TILT_I8: i8 = -90;
+pub const PEN_MAX_TILT_I8: i8 = 90;
 
 /// Standard Xbox 360 (XInput) button bitmask constants.
 pub const GP_BTN_DPAD_UP: u16 = 0x0001;
@@ -262,6 +276,35 @@ impl GamepadStateMsg {
             right_x: 0,
             right_y: 0,
             flags: 0,
+        }
+    }
+}
+
+/// Full current drawing-tablet pen state (loss-tolerant UDP datagram while
+/// dragging, reliable Stream B frame on lift / exit / reset so contact never
+/// stays stuck down).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PenStateMsg {
+    pub seq: u32,
+    pub flags: u8,
+    pub x: u16,
+    pub y: u16,
+    pub pressure: u16,
+    pub tilt_x: i8,
+    pub tilt_y: i8,
+}
+
+impl PenStateMsg {
+    /// Returns a completely lifted (out-of-range, zero pressure) pen state.
+    pub const fn lifted(seq: u32) -> Self {
+        Self {
+            seq,
+            flags: 0,
+            x: 0,
+            y: 0,
+            pressure: 0,
+            tilt_x: 0,
+            tilt_y: 0,
         }
     }
 }
@@ -704,6 +747,7 @@ pub enum DatagramFrame {
     ScrollMove(PointerMove),
     BlenderNav(BlenderNavMsg),
     GamepadState(GamepadStateMsg),
+    PenState(PenStateMsg),
 }
 
 /// Reliable key press/release event.
@@ -735,6 +779,7 @@ pub enum EventFrame {
     DeckTrigger(DeckTriggerMsg),
     BlenderCommand(BlenderCmdMsg),
     GamepadStateReliable(GamepadStateMsg),
+    PenStateReliable(PenStateMsg),
     Bye,
 }
 
@@ -848,6 +893,9 @@ pub fn decode_datagram(bytes: &[u8]) -> Result<DatagramFrame, ProtocolError> {
             bytes,
         )?));
     }
+    if tag == MsgTag::PenState as u8 {
+        return Ok(DatagramFrame::PenState(decode_pen_state_body(bytes)?));
+    }
     if bytes.len() != POINTER_MOVE_LEN {
         return Err(ProtocolError::UnexpectedLength);
     }
@@ -933,6 +981,60 @@ fn decode_gamepad_state_body(bytes: &[u8]) -> Result<GamepadStateMsg, ProtocolEr
         right_x: i16::from_le_bytes([bytes[17], bytes[18]]),
         right_y: i16::from_le_bytes([bytes[19], bytes[20]]),
         flags,
+    })
+}
+
+#[inline]
+pub fn encode_pen_state(msg: PenStateMsg, reliable: bool) -> [u8; PEN_STATE_LEN] {
+    let mut buf = [0u8; PEN_STATE_LEN];
+    let tag = if reliable {
+        MsgTag::PenStateReliable
+    } else {
+        MsgTag::PenState
+    };
+    write_header(&mut buf, tag);
+    let mut flags = msg.flags & PEN_VALID_FLAGS_MASK;
+    if (flags & PEN_BTN_IN_CONTACT) != 0 {
+        flags |= PEN_BTN_IN_RANGE;
+    }
+    buf[5..9].copy_from_slice(&msg.seq.to_le_bytes());
+    buf[9] = flags;
+    buf[10..12].copy_from_slice(&msg.x.to_le_bytes());
+    buf[12..14].copy_from_slice(&msg.y.to_le_bytes());
+    buf[14..16].copy_from_slice(&msg.pressure.min(PEN_MAX_PRESSURE_U16).to_le_bytes());
+    buf[16] = msg.tilt_x.clamp(PEN_MIN_TILT_I8, PEN_MAX_TILT_I8) as u8;
+    buf[17] = msg.tilt_y.clamp(PEN_MIN_TILT_I8, PEN_MAX_TILT_I8) as u8;
+    buf
+}
+
+#[inline]
+fn decode_pen_state_body(bytes: &[u8]) -> Result<PenStateMsg, ProtocolError> {
+    if bytes.len() != PEN_STATE_LEN {
+        return Err(ProtocolError::UnexpectedLength);
+    }
+    let flags = bytes[9];
+    if (flags & !PEN_VALID_FLAGS_MASK) != 0 {
+        return Err(ProtocolError::InvalidPayload);
+    }
+    let pressure = u16::from_le_bytes([bytes[14], bytes[15]]);
+    if pressure > PEN_MAX_PRESSURE_U16 {
+        return Err(ProtocolError::InvalidPayload);
+    }
+    let tilt_x = bytes[16] as i8;
+    let tilt_y = bytes[17] as i8;
+    if !(PEN_MIN_TILT_I8..=PEN_MAX_TILT_I8).contains(&tilt_x)
+        || !(PEN_MIN_TILT_I8..=PEN_MAX_TILT_I8).contains(&tilt_y)
+    {
+        return Err(ProtocolError::InvalidPayload);
+    }
+    Ok(PenStateMsg {
+        seq: read_u32_le(bytes, 5),
+        flags,
+        x: u16::from_le_bytes([bytes[10], bytes[11]]),
+        y: u16::from_le_bytes([bytes[12], bytes[13]]),
+        pressure,
+        tilt_x,
+        tilt_y,
     })
 }
 
@@ -1388,6 +1490,9 @@ pub fn decode_event_frame(bytes: &[u8]) -> Result<EventFrame, ProtocolError> {
         t if t == MsgTag::GamepadStateReliable as u8 => Ok(EventFrame::GamepadStateReliable(
             decode_gamepad_state_body(bytes)?,
         )),
+        t if t == MsgTag::PenStateReliable as u8 => {
+            Ok(EventFrame::PenStateReliable(decode_pen_state_body(bytes)?))
+        }
         t if t == MsgTag::Bye as u8 => {
             if bytes.len() != BYE_LEN {
                 return Err(ProtocolError::UnexpectedLength);

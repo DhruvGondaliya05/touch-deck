@@ -18,7 +18,10 @@ pub use client::{
     BlenderClientState, ClientMetrics, DeckSyncClientState, GamepadRumbleClientState, PairedPcInfo,
     TouchDeckClient,
 };
-pub use deck_store::{DeckApprovalSummary, DeckStore, ImportDecksResult, starter_deck_bundle};
+pub use deck_store::{
+    CommunityDeckIndex, CommunityDeckMeta, DeckApprovalSummary, DeckGalleryEntry, DeckStore,
+    ImportDecksResult, deck_gallery, preset_decks, starter_deck_bundle,
+};
 pub use doctor::{
     ConnectionDoctorReport, DoctorCheck, DoctorContext, DoctorStatus, run_pc_connection_doctor,
     same_subnet_24,

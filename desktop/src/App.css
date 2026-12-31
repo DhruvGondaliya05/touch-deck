@@ -925,3 +925,68 @@ html, body, #root {
 .gp-legend-grid strong {
   color: var(--td-text);
 }
+
+/* Milestone 10 — Templates & Community Gallery modal */
+.gallery-modal {
+  max-width: 740px;
+  max-height: 86vh;
+  overflow: auto;
+}
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.gallery-card {
+  background: var(--td-well);
+  border: 1px solid var(--td-hairline);
+  border-radius: var(--td-radius-control);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gallery-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.gallery-card-head strong {
+  font-family: var(--td-font-display);
+  font-size: 15px;
+  color: var(--td-text);
+}
+.gallery-meta {
+  font-family: var(--td-font-mono);
+  font-size: 11px;
+  color: var(--td-muted);
+  margin-top: 2px;
+}
+.gallery-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--td-muted);
+  line-height: 1.4;
+  flex: 1;
+}
+.gallery-card-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.gallery-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--td-hairline);
+  flex-wrap: wrap;
+}
+@media (max-width: 760px) {
+  .gallery-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -33,6 +33,11 @@ void main() {
       expect(find.text('Presentation Remote'), findsOneWidget);
       expect(find.text('Drawing Tablet'), findsOneWidget);
       expect(find.text('Blender 5.2 Control'), findsOneWidget);
+      await tester.tap(find.text('OBS & Video Presets'));
+      await tester.pumpAndSettle();
+      expect(find.text('Presets & Community Gallery'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
 
       // Share tab
       await tester.tap(find.text('Share'));

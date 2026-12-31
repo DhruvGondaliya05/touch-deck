@@ -1,0 +1,130 @@
+{
+  "id": "vs-code",
+  "name": "VS Code",
+  "appMatch": "code.exe",
+  "autoSwitch": true,
+  "approved": true,
+  "controls": [
+    {
+      "id": "palette",
+      "label": "Palette",
+      "description": "Open VS Code Command Palette",
+      "kind": "button",
+      "col": 0,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl", "shift"], "key": "keyP" }
+    },
+    {
+      "id": "quick_open",
+      "label": "Open File",
+      "description": "Quick Open any file by name",
+      "kind": "button",
+      "col": 1,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl"], "key": "keyP" }
+    },
+    {
+      "id": "find",
+      "label": "Find",
+      "description": "Search inside the current file",
+      "kind": "button",
+      "col": 2,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl"], "key": "keyF" }
+    },
+    {
+      "id": "zoom_dial",
+      "label": "Zoom",
+      "description": "Turn to scale editor text size",
+      "kind": "dial",
+      "col": 3,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 2,
+      "action": { "type": "dial_step", "step": { "mode": "zoom" }, "unit": "%" }
+    },
+    {
+      "id": "save",
+      "label": "Save",
+      "description": "Save current file",
+      "kind": "button",
+      "col": 0,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl"], "key": "keyS" }
+    },
+    {
+      "id": "comment",
+      "label": "Comment",
+      "description": "Toggle line comment",
+      "kind": "button",
+      "col": 1,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl"], "key": "slash" }
+    },
+    {
+      "id": "terminal",
+      "label": "Terminal",
+      "description": "Toggle the integrated terminal",
+      "kind": "toggle",
+      "col": 2,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl"], "key": "backquote" }
+    },
+    {
+      "id": "undo",
+      "label": "Undo",
+      "description": "Undo last edit",
+      "kind": "button",
+      "col": 0,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl"], "key": "keyZ" }
+    },
+    {
+      "id": "redo",
+      "label": "Redo",
+      "description": "Redo last undone edit",
+      "kind": "button",
+      "col": 1,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl"], "key": "keyY" }
+    },
+    {
+      "id": "sidebar",
+      "label": "Sidebar",
+      "description": "Show or hide explorer sidebar",
+      "kind": "toggle",
+      "col": 2,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl"], "key": "keyB" }
+    },
+    {
+      "id": "debug",
+      "label": "Run / Debug",
+      "description": "Start debugging session (F5)",
+      "kind": "button",
+      "col": 3,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": [], "key": "f5" }
+    }
+  ]
+}

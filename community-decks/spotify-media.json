@@ -1,0 +1,119 @@
+{
+  "id": "spotify-media",
+  "name": "Spotify / Media",
+  "appMatch": "spotify.exe",
+  "autoSwitch": true,
+  "approved": true,
+  "controls": [
+    {
+      "id": "prev",
+      "label": "Prev",
+      "description": "Jump to previous track",
+      "kind": "button",
+      "col": 0,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "media", "action": "previous" }
+    },
+    {
+      "id": "play_pause",
+      "label": "Play / Pause",
+      "description": "Pause or resume playback",
+      "kind": "button",
+      "col": 1,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "media", "action": "play_pause" }
+    },
+    {
+      "id": "next",
+      "label": "Next",
+      "description": "Skip to next track",
+      "kind": "button",
+      "col": 2,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "media", "action": "next" }
+    },
+    {
+      "id": "vol_dial",
+      "label": "Volume",
+      "description": "Turn to adjust system audio volume",
+      "kind": "dial",
+      "col": 3,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 3,
+      "action": { "type": "dial_step", "step": { "mode": "volume" }, "unit": "%" }
+    },
+    {
+      "id": "vol_down",
+      "label": "Vol −",
+      "description": "Lower system volume one step",
+      "kind": "button",
+      "col": 0,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "media", "action": "volume_down" }
+    },
+    {
+      "id": "mute",
+      "label": "Mute",
+      "description": "Mute or unmute PC sound",
+      "kind": "toggle",
+      "col": 1,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "media", "action": "mute" }
+    },
+    {
+      "id": "vol_up",
+      "label": "Vol +",
+      "description": "Raise system volume one step",
+      "kind": "button",
+      "col": 2,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "media", "action": "volume_up" }
+    },
+    {
+      "id": "shuffle",
+      "label": "Shuffle",
+      "description": "Toggle shuffle in Spotify (Ctrl+S)",
+      "kind": "toggle",
+      "col": 0,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl"], "key": "keyS" }
+    },
+    {
+      "id": "repeat",
+      "label": "Repeat",
+      "description": "Cycle repeat mode in Spotify (Ctrl+R)",
+      "kind": "toggle",
+      "col": 1,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl"], "key": "keyR" }
+    },
+    {
+      "id": "search",
+      "label": "Search",
+      "description": "Focus Spotify search box (Ctrl+L)",
+      "kind": "button",
+      "col": 2,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl"], "key": "keyL" }
+    }
+  ]
+}

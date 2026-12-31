@@ -16,12 +16,12 @@ use tauri::{
 use tokio::runtime::Runtime;
 use touch_deck_input::{WindowsInputBackend, create_default_gamepad_backend};
 use touch_deck_net::{
-    BlenderBridge, ConnectionDoctorReport, DEFAULT_BLENDER_BRIDGE_PORT, DEFAULT_PORT, DeckStore,
-    DoctorContext, ImportDecksResult, MdnsAdvertiser, PairedDevice, ServerMetrics, TouchDeckServer,
-    TrustStore, candidate_bind_ips, load_or_create_pc_identity, preferred_local_ipv4,
-    run_pc_connection_doctor,
+    BlenderBridge, ConnectionDoctorReport, DEFAULT_BLENDER_BRIDGE_PORT, DEFAULT_PORT,
+    DeckGalleryEntry, DeckStore, DoctorContext, ImportDecksResult, MdnsAdvertiser, PairedDevice,
+    ServerMetrics, TouchDeckServer, TrustStore, candidate_bind_ips, deck_gallery,
+    load_or_create_pc_identity, preferred_local_ipv4, run_pc_connection_doctor,
 };
-use touch_deck_protocol::DeckBundle;
+use touch_deck_protocol::{DeckBundle, LaunchTarget};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -494,6 +494,18 @@ fn export_decks_json(
 }
 
 #[tauri::command]
+fn list_deck_gallery() -> Vec<DeckGalleryEntry> {
+    deck_gallery()
+}
+
+#[tauri::command]
+fn open_community_github() -> Result<(), String> {
+    safe_launch(&LaunchTarget::Url {
+        url: "https://github.com/DhruvGondaliya05/touch-deck/tree/main/community-decks".to_string(),
+    })
+}
+
+#[tauri::command]
 fn list_running_apps() -> Vec<String> {
     list_visible_apps()
 }
@@ -747,7 +759,7 @@ pub fn run() {
                 .items(&[&show_item, &pause_item, &quit_item])
                 .build()?;
             let mut tray = TrayIconBuilder::new()
-                .tooltip("Touch Deck v1.0.1")
+                .tooltip("Touch Deck v1.1.0")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app_handle, ev| match ev.id().as_ref() {
@@ -817,6 +829,8 @@ pub fn run() {
             approve_deck,
             import_decks_json,
             export_decks_json,
+            list_deck_gallery,
+            open_community_github,
             list_running_apps,
             rotate_blender_token,
             open_blender_addon_folder,

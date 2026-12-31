@@ -30,6 +30,9 @@ class TdKey {
   static const int keyX = 36;
   static const int keyY = 37;
   static const int keyZ = 38;
+  static const int keyB = 39;
+
+  static const int f5 = 74;
 }
 
 class TdMedia {

@@ -1,0 +1,130 @@
+{
+  "id": "figma",
+  "name": "Figma",
+  "appMatch": "figma.exe",
+  "autoSwitch": true,
+  "approved": true,
+  "controls": [
+    {
+      "id": "move",
+      "label": "Move",
+      "description": "Select and move tool (V)",
+      "kind": "button",
+      "col": 0,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": [], "key": "keyV" }
+    },
+    {
+      "id": "frame",
+      "label": "Frame",
+      "description": "Create a new frame (F)",
+      "kind": "button",
+      "col": 1,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": [], "key": "keyF" }
+    },
+    {
+      "id": "comment",
+      "label": "Comment",
+      "description": "Drop a design comment (C)",
+      "kind": "button",
+      "col": 2,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": [], "key": "keyC" }
+    },
+    {
+      "id": "zoom_dial",
+      "label": "Zoom",
+      "description": "Turn to zoom the Figma canvas",
+      "kind": "dial",
+      "col": 3,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 2,
+      "action": { "type": "dial_step", "step": { "mode": "zoom" }, "unit": "%" }
+    },
+    {
+      "id": "text",
+      "label": "Text",
+      "description": "Add a text layer (T)",
+      "kind": "button",
+      "col": 0,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": [], "key": "keyT" }
+    },
+    {
+      "id": "hand",
+      "label": "Hand",
+      "description": "Pan around the canvas (H)",
+      "kind": "button",
+      "col": 1,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": [], "key": "keyH" }
+    },
+    {
+      "id": "auto_layout",
+      "label": "Auto Layout",
+      "description": "Wrap selection in Auto Layout (Shift+A)",
+      "kind": "button",
+      "col": 2,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["shift"], "key": "keyA" }
+    },
+    {
+      "id": "undo",
+      "label": "Undo",
+      "description": "Undo last canvas change",
+      "kind": "button",
+      "col": 0,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl"], "key": "keyZ" }
+    },
+    {
+      "id": "redo",
+      "label": "Redo",
+      "description": "Redo last undone change",
+      "kind": "button",
+      "col": 1,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl", "shift"], "key": "keyZ" }
+    },
+    {
+      "id": "group",
+      "label": "Group",
+      "description": "Group selected layers (Ctrl+G)",
+      "kind": "button",
+      "col": 2,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl"], "key": "keyG" }
+    },
+    {
+      "id": "fit_view",
+      "label": "Fit View",
+      "description": "Zoom to fit everything on screen (Shift+1)",
+      "kind": "button",
+      "col": 3,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["shift"], "key": "digit1" }
+    }
+  ]
+}

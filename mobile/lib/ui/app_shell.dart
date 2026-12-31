@@ -5,7 +5,7 @@ import '../design/tokens.dart';
 
 enum HubTab { home, controllers, share, settings }
 
-enum ActiveController { trackpad, decks, blender, gamepad }
+enum ActiveController { trackpad, presentation, decks, blender, gamepad }
 
 /// Top-level 4-tab navigation bar for Touch Deck's v2.0 App Shell.
 /// Renders as a flexible bottom bar in Portrait (`minHeight: 68 dp`) and a

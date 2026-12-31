@@ -581,6 +581,50 @@ class HubHomeTab extends StatelessWidget {
         const SizedBox(height: 12),
         InkWell(
           borderRadius: BorderRadius.circular(p.controlRadius),
+          onTap: () => onLaunchController(ActiveController.presentation),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: TdDecor.well(p, radius: p.controlRadius),
+            child: Row(
+              children: [
+                Icon(Icons.slideshow_rounded, size: 20, color: p.signalText),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Presentation Remote',
+                        style: TextStyle(
+                          fontFamily: p.bodyFont,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        'Slides, timer alerts, blank screen & spotlight',
+                        style: TextStyle(
+                          fontFamily: p.bodyFont,
+                          fontSize: 11.5,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 19,
+                  color: p.textSecondary,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        InkWell(
+          borderRadius: BorderRadius.circular(p.controlRadius),
           onTap: () => onGoToTab(HubTab.share),
           child: Container(
             padding: const EdgeInsets.all(14),
@@ -701,6 +745,136 @@ class HubControllersTab extends StatelessWidget {
     );
   }
 
+  void _showDeckLibrarySheet(BuildContext context, TouchDeckPalette p) {
+    const curated = <(String, String)>[
+      ('OBS Studio', 'Stream, Record, Pause, Mic/Desktop Mute, Scenes 1–4'),
+      (
+        'DaVinci Resolve',
+        'J/K/L shuttle, Blade, Ripple Delete, Mark I/O, Zoom',
+      ),
+      ('Premiere Pro', 'J/K/L shuttle, Razor, Ripple, Mark I/O, Zoom'),
+      ('VS Code', 'Palette, Terminal, Search, Toggle Sidebar, Comment'),
+      ('Spotify / Media', 'Play/Pause, Skip, Shuffle, Vol dial, Mute'),
+      ('Figma', 'Frames, Hand, Comment, Auto-Layout, Zoom dial'),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: p.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(p.panelRadius),
+        ),
+      ),
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Presets & Community Gallery',
+                  style: TextStyle(
+                    fontFamily: p.displayFont,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Add any of these 6 verified offline decks in one click on your PC: Deck Editor → Templates & Community. Changes sync here automatically.',
+                  style: TextStyle(
+                    fontFamily: p.bodyFont,
+                    fontSize: 12.5,
+                    color: p.textSecondary,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final item in curated)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: TdDecor.well(
+                                p,
+                                radius: p.controlRadius,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.$1,
+                                    style: TextStyle(
+                                      fontFamily: p.bodyFont,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    item.$2,
+                                    style: TextStyle(
+                                      fontFamily: p.bodyFont,
+                                      fontSize: 11.5,
+                                      color: p.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text('Close'),
+                      ),
+                    ),
+                    if (paired) ...[
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: p.signal,
+                            foregroundColor: p.onSignal,
+                          ),
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            onLaunch(ActiveController.decks);
+                          },
+                          child: const Text('Open My Decks'),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _cardRow(
     BuildContext context,
     TouchDeckPalette p, {
@@ -708,10 +882,12 @@ class HubControllersTab extends StatelessWidget {
     required String title,
     required String subtitle,
     ActiveController? target,
+    VoidCallback? onCustomTap,
     String? badge,
     bool showLiveDot = false,
   }) {
-    final enabled = target != null && paired;
+    final enabled = (target != null && paired) || onCustomTap != null;
+    final comingSoon = target == null && onCustomTap == null;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: TdKeyCap(
@@ -720,6 +896,10 @@ class HubControllersTab extends StatelessWidget {
         haptics: haptics,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         onTap: () {
+          if (onCustomTap != null) {
+            onCustomTap();
+            return;
+          }
           if (target != null && paired) {
             onLaunch(target);
             return;
@@ -732,7 +912,7 @@ class HubControllersTab extends StatelessWidget {
           );
         },
         child: Opacity(
-          opacity: target == null ? 0.68 : (enabled ? 1.0 : 0.8),
+          opacity: comingSoon ? 0.68 : (enabled ? 1.0 : 0.8),
           child: Row(
             children: [
               Container(
@@ -746,7 +926,7 @@ class HubControllersTab extends StatelessWidget {
                 child: Icon(
                   icon,
                   size: 20,
-                  color: target == null ? p.textSecondary : p.signalText,
+                  color: comingSoon ? p.textSecondary : p.signalText,
                 ),
               ),
               const SizedBox(width: 13),
@@ -859,7 +1039,7 @@ class HubControllersTab extends StatelessWidget {
             icon: Icons.slideshow_rounded,
             title: 'Presentation Remote',
             subtitle: 'Slides, black/white screen, timer & spotlight cursor',
-            badge: 'M10',
+            target: ActiveController.presentation,
           ),
           _cardRow(
             context,
@@ -883,16 +1063,16 @@ class HubControllersTab extends StatelessWidget {
             p,
             icon: Icons.video_settings_rounded,
             title: 'OBS & Video Presets',
-            subtitle: 'Starter layouts for OBS, DaVinci Resolve & Premiere',
-            badge: 'M10',
+            subtitle: 'OBS Studio, DaVinci Resolve & Premiere Pro (add on PC)',
+            onCustomTap: () => _showDeckLibrarySheet(context, p),
           ),
           _cardRow(
             context,
             p,
             icon: Icons.explore_outlined,
             title: 'Community Gallery',
-            subtitle: 'Serverless JSON deck catalog with safety approval',
-            badge: 'M10',
+            subtitle: '6 verified offline JSON decks with PC safety approval',
+            onCustomTap: () => _showDeckLibrarySheet(context, p),
           ),
           _groupHeader(p, 'Pro & Play'),
           _cardRow(
@@ -1370,7 +1550,7 @@ class HubSettingsTab extends StatelessWidget {
                 ],
                 const SizedBox(height: 12),
                 Text(
-                  'Touch Deck v2.0.0-dev (Milestone 9) · Protocol v1\nMIT License — Copyright (c) 2026 Dhruv Gondaliya.\nLocal Wi-Fi only · No accounts, cloud, or analytics.',
+                  'Touch Deck v2.0.0-dev (Milestone 10) · Protocol v1\nMIT License — Copyright (c) 2026 Dhruv Gondaliya.\nLocal Wi-Fi only · No accounts, cloud, or analytics.',
                   style: TextStyle(
                     fontFamily: p.bodyFont,
                     fontSize: 12,

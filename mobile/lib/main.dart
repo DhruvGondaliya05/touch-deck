@@ -17,6 +17,7 @@ import 'ui/blender_screen.dart';
 import 'ui/deck_screen.dart';
 import 'ui/gamepad_screen.dart';
 import 'ui/hub_tabs.dart';
+import 'ui/presentation_screen.dart';
 import 'ui/tactile.dart';
 import 'ui/trackpad_screen.dart';
 
@@ -707,6 +708,14 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
     final activeScreen = KeyedSubtree(
       key: ValueKey(ctl),
       child: switch (ctl) {
+        ActiveController.presentation => PresentationScreen(
+          pcName: _pairedPc?.pcName ?? 'PC',
+          palette: p,
+          rttMedianUs: _metrics?.rttMedianUs.toInt() ?? 0,
+          haptics: widget.settings.haptics,
+          onBackToHome: _exitControllerToHub,
+          onToggleOrientation: _toggleOrientation,
+        ),
         ActiveController.gamepad => GamepadScreen(
           pcName: _pairedPc?.pcName ?? 'PC',
           palette: p,

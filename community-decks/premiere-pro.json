@@ -1,0 +1,130 @@
+{
+  "id": "premiere-pro",
+  "name": "Premiere Pro",
+  "appMatch": "Adobe Premiere Pro.exe",
+  "autoSwitch": true,
+  "approved": true,
+  "controls": [
+    {
+      "id": "shuttle_rev",
+      "label": "Reverse",
+      "description": "Play backwards on the sequence timeline",
+      "kind": "button",
+      "col": 0,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": [], "key": "keyJ" }
+    },
+    {
+      "id": "shuttle_stop",
+      "label": "Stop",
+      "description": "Stop playback",
+      "kind": "button",
+      "col": 1,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": [], "key": "keyK" }
+    },
+    {
+      "id": "shuttle_fwd",
+      "label": "Fast Fwd",
+      "description": "Play forwards faster on each tap",
+      "kind": "button",
+      "col": 2,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": [], "key": "keyL" }
+    },
+    {
+      "id": "zoom_dial",
+      "label": "Zoom",
+      "description": "Turn to zoom the Premiere timeline",
+      "kind": "dial",
+      "col": 3,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 2,
+      "action": { "type": "dial_step", "step": { "mode": "zoom" }, "unit": "%" }
+    },
+    {
+      "id": "mark_in",
+      "label": "Mark In",
+      "description": "Set clip In point at playhead",
+      "kind": "button",
+      "col": 0,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": [], "key": "keyI" }
+    },
+    {
+      "id": "mark_out",
+      "label": "Mark Out",
+      "description": "Set clip Out point at playhead",
+      "kind": "button",
+      "col": 1,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": [], "key": "keyO" }
+    },
+    {
+      "id": "razor_cut",
+      "label": "Razor Cut",
+      "description": "Add edit / split clip at playhead (Ctrl+K)",
+      "kind": "button",
+      "col": 2,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl"], "key": "keyK" }
+    },
+    {
+      "id": "undo",
+      "label": "Undo",
+      "description": "Undo the last edit",
+      "kind": "button",
+      "col": 0,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl"], "key": "keyZ" }
+    },
+    {
+      "id": "redo",
+      "label": "Redo",
+      "description": "Redo the undone edit (Ctrl+Shift+Z)",
+      "kind": "button",
+      "col": 1,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl", "shift"], "key": "keyZ" }
+    },
+    {
+      "id": "ripple_del",
+      "label": "Ripple Del",
+      "description": "Ripple delete selected clip (Shift+Del)",
+      "kind": "button",
+      "col": 2,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["shift"], "key": "delete" }
+    },
+    {
+      "id": "play_pause",
+      "label": "Play / Pause",
+      "description": "Toggle playback with Space",
+      "kind": "button",
+      "col": 3,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": [], "key": "space" }
+    }
+  ]
+}

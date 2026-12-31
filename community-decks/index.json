@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "gallery": "Touch Deck Community Decks",
+  "decks": [
+    {
+      "id": "obs-studio",
+      "name": "OBS Studio",
+      "file": "obs-studio.json",
+      "author": "Touch Deck Core",
+      "category": "Streaming",
+      "appMatch": "obs64.exe",
+      "summary": "Stream, Record, Pause, Replay Buffer, Mic/Desktop Mute, Studio Mode, Transition & Scenes 1–4. Match hotkeys inside OBS → Settings → Hotkeys.",
+      "tags": ["obs", "streaming", "recording"]
+    },
+    {
+      "id": "davinci-resolve",
+      "name": "DaVinci Resolve",
+      "file": "davinci-resolve.json",
+      "author": "Touch Deck Core",
+      "category": "Video Editing",
+      "appMatch": "Resolve.exe",
+      "summary": "J/K/L shuttle, Mark In/Out, Blade Cut, Ripple Delete, Undo/Redo, Play/Pause & Timeline Zoom dial.",
+      "tags": ["video", "davinci", "editing"]
+    },
+    {
+      "id": "premiere-pro",
+      "name": "Premiere Pro",
+      "file": "premiere-pro.json",
+      "author": "Touch Deck Core",
+      "category": "Video Editing",
+      "appMatch": "Adobe Premiere Pro.exe",
+      "summary": "J/K/L shuttle, Mark In/Out, Razor Cut, Ripple Delete, Undo/Redo, Play/Pause & Timeline Zoom dial.",
+      "tags": ["video", "premiere", "editing"]
+    },
+    {
+      "id": "vs-code",
+      "name": "VS Code",
+      "file": "vs-code.json",
+      "author": "Touch Deck Core",
+      "category": "Coding",
+      "appMatch": "code.exe",
+      "summary": "Command Palette, Quick Open, Find, Save, Toggle Comment, Terminal, Sidebar, Run/Debug & Zoom dial.",
+      "tags": ["coding", "editor", "vscode"]
+    },
+    {
+      "id": "spotify-media",
+      "name": "Spotify / Media",
+      "file": "spotify-media.json",
+      "author": "Touch Deck Core",
+      "category": "Music & Media",
+      "appMatch": "spotify.exe",
+      "summary": "Play/Pause, Previous/Next track, Mute, Shuffle, Repeat, Search & tall rotary Volume dial.",
+      "tags": ["music", "spotify", "media"]
+    },
+    {
+      "id": "figma",
+      "name": "Figma",
+      "file": "figma.json",
+      "author": "Touch Deck Core",
+      "category": "Design",
+      "appMatch": "figma.exe",
+      "summary": "Move, Frame, Text, Hand, Comment, Auto Layout, Group, Fit View, Undo/Redo & Canvas Zoom dial.",
+      "tags": ["design", "figma", "ui"]
+    }
+  ]
+}

@@ -1,0 +1,141 @@
+{
+  "id": "obs-studio",
+  "name": "OBS Studio",
+  "appMatch": "obs64.exe",
+  "autoSwitch": true,
+  "approved": true,
+  "controls": [
+    {
+      "id": "stream",
+      "label": "Stream",
+      "description": "Start/Stop stream (bind Ctrl+Shift+F9 in OBS Hotkeys)",
+      "kind": "toggle",
+      "col": 0,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl", "shift"], "key": "f9" }
+    },
+    {
+      "id": "record",
+      "label": "Record",
+      "description": "Start/Stop recording (bind Ctrl+Shift+F10 in OBS Hotkeys)",
+      "kind": "toggle",
+      "col": 1,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl", "shift"], "key": "f10" }
+    },
+    {
+      "id": "pause_rec",
+      "label": "Pause Rec",
+      "description": "Pause/Resume recording (bind Ctrl+Shift+F11 in OBS)",
+      "kind": "toggle",
+      "col": 2,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl", "shift"], "key": "f11" }
+    },
+    {
+      "id": "replay",
+      "label": "Replay",
+      "description": "Save replay buffer (bind Ctrl+Shift+R in OBS)",
+      "kind": "button",
+      "col": 3,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl", "shift"], "key": "keyR" }
+    },
+    {
+      "id": "mute_mic",
+      "label": "Mute Mic",
+      "description": "Toggle microphone mute (bind Ctrl+Shift+M in OBS)",
+      "kind": "toggle",
+      "col": 0,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl", "shift"], "key": "keyM" }
+    },
+    {
+      "id": "mute_desktop",
+      "label": "Mute Audio",
+      "description": "Toggle desktop audio mute (bind Ctrl+Shift+D in OBS)",
+      "kind": "toggle",
+      "col": 1,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl", "shift"], "key": "keyD" }
+    },
+    {
+      "id": "studio_mode",
+      "label": "Studio Mode",
+      "description": "Toggle OBS Studio Mode (bind Ctrl+Shift+T in OBS)",
+      "kind": "toggle",
+      "col": 2,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl", "shift"], "key": "keyT" }
+    },
+    {
+      "id": "transition",
+      "label": "Transition",
+      "description": "Trigger scene transition (bind Ctrl+Shift+Space in OBS)",
+      "kind": "button",
+      "col": 3,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl", "shift"], "key": "space" }
+    },
+    {
+      "id": "scene_1",
+      "label": "Scene 1",
+      "description": "Switch to Scene 1 (bind Ctrl+Alt+1 in OBS)",
+      "kind": "button",
+      "col": 0,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl", "alt"], "key": "digit1" }
+    },
+    {
+      "id": "scene_2",
+      "label": "Scene 2",
+      "description": "Switch to Scene 2 (bind Ctrl+Alt+2 in OBS)",
+      "kind": "button",
+      "col": 1,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl", "alt"], "key": "digit2" }
+    },
+    {
+      "id": "scene_3",
+      "label": "Scene 3",
+      "description": "Switch to Scene 3 (bind Ctrl+Alt+3 in OBS)",
+      "kind": "button",
+      "col": 2,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl", "alt"], "key": "digit3" }
+    },
+    {
+      "id": "scene_4",
+      "label": "Scene 4",
+      "description": "Switch to Scene 4 (bind Ctrl+Alt+4 in OBS)",
+      "kind": "button",
+      "col": 3,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "action": { "type": "key_combo", "mods": ["ctrl", "alt"], "key": "digit4" }
+    }
+  ]
+}

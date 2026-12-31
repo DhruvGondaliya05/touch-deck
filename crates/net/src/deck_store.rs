@@ -25,6 +25,100 @@ pub struct ImportDecksResult {
     pub bundle: DeckBundle,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommunityDeckMeta {
+    pub id: String,
+    pub name: String,
+    pub file: String,
+    pub author: String,
+    pub category: String,
+    pub app_match: Option<String>,
+    pub summary: String,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommunityDeckIndex {
+    pub schema_version: u16,
+    pub gallery: String,
+    pub decks: Vec<CommunityDeckMeta>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeckGalleryEntry {
+    pub id: String,
+    pub name: String,
+    pub author: String,
+    pub category: String,
+    pub app_match: Option<String>,
+    pub summary: String,
+    pub tags: Vec<String>,
+    pub is_preset: bool,
+    pub raw_json: String,
+}
+
+const COMMUNITY_INDEX_JSON: &str = include_str!("../../../community-decks/index.json");
+const PRESET_OBS_JSON: &str = include_str!("../../../community-decks/obs-studio.json");
+const PRESET_DAVINCI_JSON: &str = include_str!("../../../community-decks/davinci-resolve.json");
+const PRESET_PREMIERE_JSON: &str = include_str!("../../../community-decks/premiere-pro.json");
+const COMMUNITY_VSCODE_JSON: &str = include_str!("../../../community-decks/vs-code.json");
+const COMMUNITY_SPOTIFY_JSON: &str = include_str!("../../../community-decks/spotify-media.json");
+const COMMUNITY_FIGMA_JSON: &str = include_str!("../../../community-decks/figma.json");
+
+fn embedded_deck_json(id: &str) -> Option<&'static str> {
+    match id {
+        "obs-studio" => Some(PRESET_OBS_JSON),
+        "davinci-resolve" => Some(PRESET_DAVINCI_JSON),
+        "premiere-pro" => Some(PRESET_PREMIERE_JSON),
+        "vs-code" => Some(COMMUNITY_VSCODE_JSON),
+        "spotify-media" => Some(COMMUNITY_SPOTIFY_JSON),
+        "figma" => Some(COMMUNITY_FIGMA_JSON),
+        _ => None,
+    }
+}
+
+/// Returns built-in offline presets (OBS Studio, DaVinci Resolve, Premiere Pro)
+/// parsed directly from `community-decks/` (single source of truth).
+pub fn preset_decks() -> Vec<DeckDefinition> {
+    ["obs-studio", "davinci-resolve", "premiere-pro"]
+        .into_iter()
+        .filter_map(embedded_deck_json)
+        .filter_map(|raw| serde_json::from_str::<DeckDefinition>(raw).ok())
+        .collect()
+}
+
+/// Returns the full offline gallery (presets + community starter decks).
+pub fn deck_gallery() -> Vec<DeckGalleryEntry> {
+    let Ok(index) = serde_json::from_str::<CommunityDeckIndex>(COMMUNITY_INDEX_JSON) else {
+        return Vec::new();
+    };
+    index
+        .decks
+        .into_iter()
+        .filter_map(|meta| {
+            let raw = embedded_deck_json(&meta.id)?;
+            let is_preset = matches!(
+                meta.id.as_str(),
+                "obs-studio" | "davinci-resolve" | "premiere-pro"
+            );
+            Some(DeckGalleryEntry {
+                id: meta.id,
+                name: meta.name,
+                author: meta.author,
+                category: meta.category,
+                app_match: meta.app_match,
+                summary: meta.summary,
+                tags: meta.tags,
+                is_preset,
+                raw_json: raw.to_string(),
+            })
+        })
+        .collect()
+}
+
 #[derive(Debug)]
 pub struct DeckStore {
     path: Option<PathBuf>,
@@ -675,5 +769,52 @@ mod tests {
         assert_ne!(second.imported_ids[0], max_id);
         assert!(second.imported_ids[0].len() <= 32);
         assert!(second.imported_ids[0].ends_with("-2"));
+    }
+
+    #[test]
+    fn presets_and_all_community_decks_validate_safely() {
+        let presets = preset_decks();
+        assert_eq!(presets.len(), 3);
+        for d in &presets {
+            validate_deck_definition(d).expect("preset must be valid");
+            assert!(
+                !deck_requires_approval(d),
+                "preset {} must not require approval",
+                d.id
+            );
+        }
+
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../community-decks");
+        let index_text = std::fs::read_to_string(dir.join("index.json"))
+            .expect("community-decks/index.json must exist");
+        let index: CommunityDeckIndex =
+            serde_json::from_str(&index_text).expect("index.json must parse");
+        assert_eq!(index.schema_version, 1);
+        assert!(!index.decks.is_empty());
+
+        let gallery = deck_gallery();
+        assert_eq!(gallery.len(), index.decks.len());
+
+        let mut store = DeckStore::in_memory();
+        for meta in &index.decks {
+            assert!(
+                !meta.file.contains('/') && !meta.file.contains('\\') && !meta.file.contains(".."),
+                "unsafe gallery filename: {}",
+                meta.file
+            );
+            let raw = std::fs::read_to_string(dir.join(&meta.file))
+                .unwrap_or_else(|_| panic!("missing {}", meta.file));
+            let deck: DeckDefinition = serde_json::from_str(&raw)
+                .unwrap_or_else(|e| panic!("invalid JSON in {}: {e}", meta.file));
+            validate_deck_definition(&deck)
+                .unwrap_or_else(|e| panic!("invalid deck {}: {e}", meta.file));
+            assert!(
+                !deck_requires_approval(&deck),
+                "starter community deck {} should stay safe without approval",
+                meta.id
+            );
+            let imported = store.import_json(&raw).expect("gallery deck must import");
+            assert_eq!(imported.needs_approval.len(), 0);
+        }
     }
 }

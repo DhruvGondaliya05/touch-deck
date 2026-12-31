@@ -65,6 +65,9 @@ class _GamepadScreenState extends State<GamepadScreen> {
   bool _editMode = false;
   GamepadClusterId? _selectedCluster;
   bool _hasSensor = true;
+  bool _landscapePromptShown = false;
+  BuildContext? _landscapeDialogCtx;
+  bool _lastIsLandscape = true;
 
   // Monotonic sequence number for out-of-order datagram protection (`0` = reliable reset).
   DateTime _lastContinuousSend = DateTime.fromMillisecondsSinceEpoch(0);
@@ -104,6 +107,101 @@ class _GamepadScreenState extends State<GamepadScreen> {
     super.initState();
     _loadConfig();
     _checkSensor();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeShowLandscapePrompt();
+    });
+  }
+
+  void _maybeShowLandscapePrompt() {
+    if (!mounted || _landscapePromptShown || _lastIsLandscape) return;
+    _landscapePromptShown = true;
+    final p = widget.palette;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) {
+        _landscapeDialogCtx = ctx;
+        return AlertDialog(
+          key: const Key('gp_landscape_dialog'),
+          backgroundColor: p.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(p.panelRadius),
+            side: BorderSide(color: p.hairline),
+          ),
+          icon: Container(
+            width: 52,
+            height: 52,
+            decoration: TdDecor.well(p, circle: true),
+            child: Icon(
+              Icons.screen_rotation_rounded,
+              size: 26,
+              color: p.signalText,
+            ),
+          ),
+          title: Text(
+            'Best in landscape mode',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontFamily: p.displayFont,
+              fontSize: 19,
+              fontWeight: FontWeight.w700,
+              color: p.textPrimary,
+            ),
+          ),
+          content: Text(
+            'Turn your phone sideways for the full Xbox 360 grip layout — sticks, triggers, and buttons are much easier to reach.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontFamily: p.bodyFont,
+              fontSize: 13.5,
+              color: p.textSecondary,
+              height: 1.4,
+            ),
+          ),
+          actionsAlignment: MainAxisAlignment.center,
+          actionsOverflowButtonSpacing: 8,
+          actions: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FilledButton.icon(
+                  key: const Key('gp_rotate_landscape_btn'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.signal,
+                    foregroundColor: p.onSignal,
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    widget.onToggleOrientation(true);
+                  },
+                  icon: const Icon(
+                    Icons.screen_lock_landscape_rounded,
+                    size: 18,
+                  ),
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Rotate to landscape', maxLines: 1),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextButton(
+                  key: const Key('gp_stay_portrait_btn'),
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 44)),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: Text(
+                    'Stay in portrait',
+                    style: TextStyle(color: p.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    ).whenComplete(() {
+      _landscapeDialogCtx = null;
+    });
   }
 
   @override
@@ -1501,6 +1599,50 @@ class _GamepadScreenState extends State<GamepadScreen> {
     );
   }
 
+  Widget _backButton(TouchDeckPalette p, {bool showLabel = false}) {
+    return Semantics(
+      button: true,
+      label: 'Back to Hub',
+      child: TdKeyCap(
+        key: const Key('gp_back_btn'),
+        palette: p,
+        radius: p.buttonRadius,
+        haptics: widget.haptics,
+        padding: EdgeInsets.symmetric(
+          horizontal: showLabel ? 12 : 0,
+          vertical: 0,
+        ),
+        onTap: () {
+          _clearAllHeld();
+          widget.onBackToHome();
+        },
+        child: SizedBox(
+          width: showLabel ? null : 48,
+          height: 48,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.arrow_back_rounded, size: 20, color: p.textPrimary),
+              if (showLabel) ...[
+                const SizedBox(width: 6),
+                Text(
+                  'Back',
+                  style: TextStyle(
+                    fontFamily: p.bodyFont,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// True asymmetric Xbox 360 Landscape ergonomics with contoured grip arcs:
   /// Left hand: `LS` upper-outer, `+` D-pad lower-inner, `L3` tucked bottom-left.
   /// Right hand: `ABXY` upper-outer, `RS` lower-inner, `R3` tucked bottom-right.
@@ -1512,7 +1654,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
     final stickSize = (playH * 0.43).clamp(104.0, 138.0);
     final padSize = (playH * 0.41).clamp(104.0, 136.0);
     final abxySize = (playH * 0.46).clamp(116.0, 146.0);
-    final centerW = (size.width * 0.24).clamp(176.0, 210.0);
+    final centerW = (size.width * 0.24).clamp(172.0, 206.0);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -1520,6 +1662,8 @@ class _GamepadScreenState extends State<GamepadScreen> {
         children: [
           Row(
             children: [
+              _backButton(p),
+              const SizedBox(width: 8),
               Expanded(
                 child: _wrapEditable(
                   GamepadClusterId.ltLb,
@@ -1528,12 +1672,12 @@ class _GamepadScreenState extends State<GamepadScreen> {
                   _shoulderPair(p, isRight: false, height: 48),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               SizedBox(
                 width: centerW,
-                child: _tiltStrip(p, compact: size.width < 820),
+                child: _tiltStrip(p, compact: size.width < 860),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: _wrapEditable(
                   GamepadClusterId.rbRt,
@@ -1649,6 +1793,60 @@ class _GamepadScreenState extends State<GamepadScreen> {
         children: [
           Row(
             children: [
+              _backButton(p, showLabel: true),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Gamepad · ${widget.pcName}',
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontFamily: p.displayFont,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              TdKeyCap(
+                palette: p,
+                radius: p.buttonRadius,
+                haptics: widget.haptics,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                onTap: () => widget.onToggleOrientation(true),
+                child: SizedBox(
+                  height: 48,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.screen_rotation_rounded,
+                        size: 18,
+                        color: p.signalText,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        'Rotate',
+                        style: TextStyle(
+                          fontFamily: p.bodyFont,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: p.signalText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
               Expanded(child: _shoulderPair(p, isRight: false, height: 48)),
               const SizedBox(width: 10),
               Expanded(child: _shoulderPair(p, isRight: true, height: 48)),
@@ -1698,6 +1896,14 @@ class _GamepadScreenState extends State<GamepadScreen> {
       builder: (context, constraints) {
         final size = Size(constraints.maxWidth, constraints.maxHeight);
         final isLandscape = size.width > size.height;
+        _lastIsLandscape = isLandscape;
+        final dialogCtx = _landscapeDialogCtx;
+        if (isLandscape && dialogCtx != null) {
+          _landscapeDialogCtx = null;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+          });
+        }
         return ColoredBox(
           color: p.bg,
           child: isLandscape

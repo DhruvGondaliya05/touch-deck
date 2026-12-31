@@ -137,8 +137,62 @@ void main() {
       expect(find.byKey(const Key('gp_ls')), findsOneWidget);
       expect(find.byKey(const Key('gp_rs')), findsOneWidget);
       expect(find.byKey(const Key('gp_a')), findsOneWidget);
+      expect(find.byKey(const Key('gp_back_btn')), findsOneWidget);
+
+      if (sz.height >= sz.width) {
+        expect(find.byKey(const Key('gp_landscape_dialog')), findsOneWidget);
+        expect(
+          find.byKey(const Key('gp_rotate_landscape_btn')),
+          findsOneWidget,
+        );
+      } else {
+        expect(find.byKey(const Key('gp_landscape_dialog')), findsNothing);
+      }
     });
   }
+
+  testWidgets(
+    'GamepadScreen portrait dialog rotates and Back button exits cleanly',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      var rotateCalls = 0;
+      var backCalls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TouchDeckTheme.dark(id: TouchDeckThemeId.fieldStudio),
+          home: Scaffold(
+            body: GamepadScreen(
+              pcName: 'Gaming-PC',
+              palette: darkPalette,
+              rttMedianUs: 8100,
+              haptics: false,
+              rumbleLarge: 0,
+              rumbleSmall: 0,
+              onBackToHome: () => backCalls += 1,
+              onOpenTabs: () {},
+              onToggleOrientation: (toLand) {
+                if (toLand) rotateCalls += 1;
+              },
+              onSendStateOverride: (_, _, _) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('gp_rotate_landscape_btn')));
+      await tester.pumpAndSettle();
+      expect(rotateCalls, 1);
+      expect(find.byKey(const Key('gp_landscape_dialog')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('gp_back_btn')));
+      await tester.pumpAndSettle();
+      expect(backCalls, 1);
+    },
+  );
 
   testWidgets(
     'GamepadScreen handles multitouch RT + A + LS and resets on dispose',

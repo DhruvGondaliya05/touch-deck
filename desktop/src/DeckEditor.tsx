@@ -22,6 +22,18 @@ import {
 } from "./deckTypes";
 import type { ThemePackId } from "./theme";
 
+interface DeckGalleryEntry {
+  id: string;
+  name: string;
+  author: string;
+  category: string;
+  appMatch: string | null;
+  summary: string;
+  tags: string[];
+  isPreset: boolean;
+  rawJson: string;
+}
+
 interface DeckEditorProps {
   pack: ThemePackId;
   clientConnected: boolean;
@@ -47,6 +59,9 @@ export function DeckEditor({ pack, clientConnected, clientName }: DeckEditorProp
   const [dropCell, setDropCell] = useState<string | null>(null);
   const [recordingMode, setRecordingMode] = useState<"combo" | "seq" | null>(null);
   const [approvalQueue, setApprovalQueue] = useState<DeckApprovalSummary[]>([]);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [galleryFilter, setGalleryFilter] = useState<"all" | "video" | "work">("all");
+  const [galleryItems, setGalleryItems] = useState<DeckGalleryEntry[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -388,6 +403,53 @@ export function DeckEditor({ pack, clientConnected, clientName }: DeckEditorProp
     }
   }
 
+  async function openGallery() {
+    setError(null);
+    setGalleryOpen(true);
+    if (galleryItems.length === 0) {
+      try {
+        const items = await invoke<DeckGalleryEntry[]>("list_deck_gallery");
+        setGalleryItems(items);
+      } catch (e) {
+        setError(String(e));
+      }
+    }
+  }
+
+  async function onAddFromGallery(item: DeckGalleryEntry) {
+    setError(null);
+    try {
+      const res = await invoke<ImportDecksResult>("import_decks_json", {
+        rawJson: item.rawJson,
+      });
+      setBundle(res.bundle);
+      setDirty(false);
+      if (res.importedIds.length > 0) {
+        setActiveDeckId(res.importedIds[0]);
+      }
+      setGalleryOpen(false);
+      if (res.needsApproval.length > 0) {
+        setApprovalQueue(res.needsApproval);
+      } else {
+        setStatusMsg(
+          clientConnected
+            ? `Added “${item.name}” & synced to ${clientName ?? "phone"}`
+            : `Added “${item.name}” — syncs when phone connects`,
+        );
+      }
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function onOpenCommunityGithub() {
+    try {
+      await invoke<void>("open_community_github");
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
   async function onApproveDeck(deckId: string) {
     setError(null);
     try {
@@ -461,6 +523,13 @@ export function DeckEditor({ pack, clientConnected, clientName }: DeckEditorProp
               style={{ display: "none" }}
               onChange={(e) => void onImportFile(e.target.files?.[0])}
             />
+            <button
+              className="btn btn-outline btn-sm"
+              type="button"
+              onClick={() => void openGallery()}
+            >
+              Templates &amp; Community
+            </button>
             <button
               className="btn btn-outline btn-sm"
               type="button"
@@ -1203,6 +1272,113 @@ export function DeckEditor({ pack, clientConnected, clientName }: DeckEditorProp
           </>
         )}
       </aside>
+
+      {galleryOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Templates and community deck gallery"
+        >
+          <div className="modal-card gallery-modal">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+              <div>
+                <h2 className="section-title">Templates &amp; Community Gallery</h2>
+                <p className="section-sub">
+                  Built-in offline starter decks from <span className="mono">community-decks/</span> — zero accounts, zero tracking. Every added deck is validated safely on this PC.
+                </p>
+              </div>
+              <button
+                className="btn btn-outline btn-sm"
+                type="button"
+                onClick={() => setGalleryOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="deck-tabs" role="tablist" aria-label="Filter gallery">
+              <button
+                type="button"
+                className={`deck-tab ${galleryFilter === "all" ? "active" : ""}`}
+                onClick={() => setGalleryFilter("all")}
+              >
+                All ({galleryItems.length})
+              </button>
+              <button
+                type="button"
+                className={`deck-tab ${galleryFilter === "video" ? "active" : ""}`}
+                onClick={() => setGalleryFilter("video")}
+              >
+                OBS &amp; Video
+              </button>
+              <button
+                type="button"
+                className={`deck-tab ${galleryFilter === "work" ? "active" : ""}`}
+                onClick={() => setGalleryFilter("work")}
+              >
+                Coding, Media &amp; Design
+              </button>
+            </div>
+
+            <div className="gallery-grid">
+              {galleryItems
+                .filter((item) => {
+                  if (galleryFilter === "video") return item.isPreset;
+                  if (galleryFilter === "work") return !item.isPreset;
+                  return true;
+                })
+                .map((item) => (
+                  <div key={item.id} className="gallery-card">
+                    <div className="gallery-card-head">
+                      <div>
+                        <strong>{item.name}</strong>
+                        <div className="gallery-meta">
+                          {item.category}
+                          {item.appMatch ? ` · ${item.appMatch}` : ""}
+                        </div>
+                      </div>
+                      <span className="pill">{item.isPreset ? "Preset" : "Community"}</span>
+                    </div>
+                    <p className="gallery-desc">{item.summary}</p>
+                    <div className="gallery-card-foot">
+                      <span className="mono" style={{ fontSize: 11, color: "var(--td-muted)" }}>
+                        by {item.author}
+                      </span>
+                      <button
+                        className="btn btn-signal btn-sm"
+                        type="button"
+                        onClick={() => void onAddFromGallery(item)}
+                      >
+                        Add deck
+                      </button>
+                    </div>
+                  </div>
+                ))}
+            </div>
+
+            <div className="gallery-foot">
+              <button
+                className="btn btn-outline btn-sm"
+                type="button"
+                onClick={() => void onOpenCommunityGithub()}
+              >
+                Browse community-decks/ on GitHub
+              </button>
+              <button
+                className="btn btn-outline btn-sm"
+                type="button"
+                onClick={() => {
+                  setGalleryOpen(false);
+                  fileInputRef.current?.click();
+                }}
+              >
+                Import downloaded .json…
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {currentApproval && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Approve imported deck">

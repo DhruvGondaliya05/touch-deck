@@ -1,50 +1,25 @@
-import { useEffect, useState } from "react";
-import { CommunitySection } from "./components/CommunitySection";
-import { ControllerWorkbench } from "./components/ControllerWorkbench";
-import { DownloadAndFaq } from "./components/DownloadAndFaq";
-import { Footer } from "./components/Footer";
-import { Header } from "./components/Header";
-import { HeroBench } from "./components/HeroBench";
-import { LatencySection } from "./components/LatencySection";
-import { SecurityAndSetup } from "./components/SecurityAndSetup";
-import { ShareSection } from "./components/ShareSection";
-import { ThemeWall } from "./components/ThemeWall";
-import { applyTheme, readInitialTheme, type ThemeMode, type ThemePackId } from "./theme";
+import { DownloadFinale } from "./components/DownloadFinale";
+import { ExplodedStory3D } from "./components/ExplodedStory3D";
+import { FileBeamSection } from "./components/FileBeamSection";
+import { Hero3D } from "./components/Hero3D";
+import { HorizontalDecksReel } from "./components/HorizontalDecksReel";
+import { KineticStatement } from "./components/KineticStatement";
+import { NavBar } from "./components/NavBar";
+import { Studio3DShowcase } from "./components/Studio3DShowcase";
 
 export function App() {
-  const [theme, setTheme] = useState<{ pack: ThemePackId; mode: ThemeMode }>(
-    readInitialTheme
-  );
-
-  useEffect(() => {
-    applyTheme(theme.pack, theme.mode);
-  }, [theme]);
-
-  useEffect(() => {
-    const id = window.requestAnimationFrame(() => {
-      document.documentElement.classList.remove("no-transition");
-    });
-    return () => window.cancelAnimationFrame(id);
-  }, []);
-
-  const handleChangeTheme = (pack: ThemePackId, mode: ThemeMode) => {
-    setTheme({ pack, mode });
-  };
-
   return (
     <>
-      <Header pack={theme.pack} mode={theme.mode} onChangeTheme={handleChangeTheme} />
+      <NavBar />
       <main>
-        <HeroBench pack={theme.pack} />
-        <LatencySection />
-        <ControllerWorkbench pack={theme.pack} />
-        <ShareSection />
-        <ThemeWall pack={theme.pack} mode={theme.mode} onChangeTheme={handleChangeTheme} />
-        <CommunitySection />
-        <SecurityAndSetup />
-        <DownloadAndFaq />
+        <Hero3D />
+        <ExplodedStory3D />
+        <KineticStatement />
+        <Studio3DShowcase />
+        <HorizontalDecksReel />
+        <FileBeamSection />
+        <DownloadFinale />
       </main>
-      <Footer mode={theme.mode} />
     </>
   );
 }

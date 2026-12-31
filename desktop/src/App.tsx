@@ -212,6 +212,51 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [penTesting, setPenTesting] = useState(false);
+  const [penCountdown, setPenCountdown] = useState(0);
+  const [penReport, setPenReport] = useState<{
+    ok: boolean;
+    apiName: string;
+    framesSent: number;
+    avgInjectUs: number;
+    startPressure: number;
+    peakPressure: number;
+    endPressure: number;
+    screenWidth: number;
+    screenHeight: number;
+    error: string | null;
+  } | null>(null);
+
+  async function onRunPenTest() {
+    setError(null);
+    setPenReport(null);
+    setPenTesting(true);
+    setPenCountdown(3);
+    const tick = window.setInterval(() => {
+      setPenCountdown((n) => (n > 0 ? n - 1 : 0));
+    }, 1000);
+    try {
+      const report = await invoke<{
+        ok: boolean;
+        apiName: string;
+        framesSent: number;
+        avgInjectUs: number;
+        startPressure: number;
+        peakPressure: number;
+        endPressure: number;
+        screenWidth: number;
+        screenHeight: number;
+        error: string | null;
+      }>("run_pen_self_test");
+      setPenReport(report);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      window.clearInterval(tick);
+      setPenCountdown(0);
+      setPenTesting(false);
+    }
+  }
 
   useEffect(() => {
     invoke<string[]>("list_local_ips")
@@ -525,7 +570,7 @@ export default function App() {
             </span>
           </button>
           <p className="limit-note">
-            v1.2.0 · Normal-permission mode: cannot control admin windows, UAC prompts, or the lock screen.
+            v1.2.1 · Normal-permission mode: cannot control admin windows, UAC prompts, or the lock screen.
           </p>
         </div>
       </aside>
@@ -933,6 +978,65 @@ export default function App() {
                     Reset virtual controller
                   </button>
                 </div>
+              </section>
+
+              <section className="panel">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                  <div>
+                    <h2 className="section-title" style={{ fontSize: 17 }}>Drawing Tablet Pressure Probe (M12a)</h2>
+                    <p className="section-sub">
+                      Tests Windows Ink synthetic pen injection (<span className="mono">PT_PEN</span>, zero driver needed). Click the button, then click onto your blank canvas inside <strong>Windows Paint (Calligraphy / Watercolor brush)</strong>, <strong>Krita</strong>, or <strong>Blender Sculpt</strong> within 3 seconds.
+                    </p>
+                  </div>
+                  <span className="pill">
+                    <span className={`dot ${penReport ? (penReport.ok ? "dot-ok" : "dot-danger") : "dot-muted"}`} />
+                    <span className="mono">{penTesting ? `${penCountdown}s…` : penReport ? (penReport.ok ? "OK" : "Error") : "Ready"}</span>
+                  </span>
+                </div>
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                  <button
+                    className="btn btn-signal btn-sm"
+                    type="button"
+                    disabled={penTesting}
+                    onClick={() => void onRunPenTest()}
+                  >
+                    {penTesting
+                      ? penCountdown > 0
+                        ? `Switch to Paint / Krita (${penCountdown}s)…`
+                        : "Drawing tapered stroke…"
+                      : "Test Pen Pressure (3s countdown)"}
+                  </button>
+                </div>
+                {penReport && (
+                  <div className="diag-grid" style={{ marginTop: 4 }}>
+                    <div className="diag-row">
+                      <span>API</span>
+                      <span className="mono">{penReport.apiName}</span>
+                    </div>
+                    <div className="diag-row">
+                      <span>Result</span>
+                      <span className="mono">{penReport.ok ? "Injected cleanly" : penReport.error || "Failed"}</span>
+                    </div>
+                    <div className="diag-row">
+                      <span>Frames sent</span>
+                      <span className="mono">{penReport.framesSent}</span>
+                    </div>
+                    <div className="diag-row">
+                      <span>Avg inject time</span>
+                      <span className="mono">{penReport.avgInjectUs} µs</span>
+                    </div>
+                    <div className="diag-row">
+                      <span>Pressure ramp</span>
+                      <span className="mono">
+                        {penReport.startPressure} → {penReport.peakPressure} → {penReport.endPressure}
+                      </span>
+                    </div>
+                    <div className="diag-row">
+                      <span>Primary display</span>
+                      <span className="mono">{penReport.screenWidth} × {penReport.screenHeight}</span>
+                    </div>
+                  </div>
+                )}
               </section>
 
               <ConnectionDoctor />

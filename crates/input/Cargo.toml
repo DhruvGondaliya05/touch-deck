@@ -11,6 +11,9 @@ path = "src/lib.rs"
 default = []
 vigem = ["dep:vigem-rust"]
 
+[dependencies]
+serde = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true }
 vigem-rust = { version = "0.2.1", optional = true }

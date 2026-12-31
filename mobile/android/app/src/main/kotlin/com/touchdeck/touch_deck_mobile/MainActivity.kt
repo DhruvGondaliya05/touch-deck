@@ -91,6 +91,30 @@ class MainActivity : FlutterActivity() {
     private var sumIntervalMs: Long = 0
     private var intervalCount: Long = 0
 
+    // Opt-in Milestone 12a pressure probe (zero overhead while disabled).
+    private var penProbeEnabled: Boolean = false
+    private var penSampleCount: Long = 0
+    private var penFingerCount: Long = 0
+    private var penStylusCount: Long = 0
+    private var penEraserCount: Long = 0
+    private var penMouseCount: Long = 0
+    private var penLastTool: String = "none"
+    private var penPressureMin: Double = Double.MAX_VALUE
+    private var penPressureMax: Double = 0.0
+    private var penPressureLast: Double = 0.0
+    private val penPressureBuckets = mutableSetOf<Int>()
+    private var penSizeMin: Double = Double.MAX_VALUE
+    private var penSizeMax: Double = 0.0
+    private var penSizeLast: Double = 0.0
+    private val penSizeBuckets = mutableSetOf<Int>()
+    private var penTiltMin: Double = Double.MAX_VALUE
+    private var penTiltMax: Double = 0.0
+    private var penHasTilt: Boolean = false
+    private var penOrientationLast: Double = 0.0
+    private var penLastTimeMs: Long = -1
+    private var penSumIntervalMs: Long = 0
+    private var penIntervalCount: Long = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleIncomingIntent(intent)
@@ -210,6 +234,46 @@ class MainActivity : FlutterActivity() {
                 "resetTouchProbe" -> {
                     resetTouchProbe()
                     result.success(null)
+                }
+                "setPenProbeEnabled" -> {
+                    penProbeEnabled = call.argument<Boolean>("enabled") ?: false
+                    result.success(null)
+                }
+                "resetPenProbe" -> {
+                    resetPenProbe()
+                    result.success(null)
+                }
+                "getPenProbeStats" -> {
+                    val avgMs = if (penIntervalCount > 0) {
+                        penSumIntervalMs.toDouble() / penIntervalCount.toDouble()
+                    } else {
+                        0.0
+                    }
+                    val hz = if (avgMs > 0.0) 1000.0 / avgMs else 0.0
+                    result.success(
+                        mapOf(
+                            "sampleCount" to penSampleCount,
+                            "fingerCount" to penFingerCount,
+                            "stylusCount" to penStylusCount,
+                            "eraserCount" to penEraserCount,
+                            "mouseCount" to penMouseCount,
+                            "lastTool" to penLastTool,
+                            "pressureMin" to if (penPressureMin == Double.MAX_VALUE) 0.0 else penPressureMin,
+                            "pressureMax" to penPressureMax,
+                            "pressureLast" to penPressureLast,
+                            "pressureDistinct" to penPressureBuckets.size,
+                            "sizeMin" to if (penSizeMin == Double.MAX_VALUE) 0.0 else penSizeMin,
+                            "sizeMax" to penSizeMax,
+                            "sizeLast" to penSizeLast,
+                            "sizeDistinct" to penSizeBuckets.size,
+                            "hasTilt" to penHasTilt,
+                            "tiltMin" to if (penTiltMin == Double.MAX_VALUE) 0.0 else penTiltMin,
+                            "tiltMax" to penTiltMax,
+                            "orientationLast" to penOrientationLast,
+                            "avgIntervalMs" to avgMs,
+                            "estimatedHz" to hz,
+                        )
+                    )
                 }
                 "hasRotationSensor" -> {
                     result.success(rotationSensor != null)
@@ -678,6 +742,9 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (penProbeEnabled) {
+            recordPenProbeEvent(ev)
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> lastMoveTimeMs = ev.eventTime
             MotionEvent.ACTION_MOVE -> {
@@ -722,6 +789,104 @@ class MainActivity : FlutterActivity() {
         wifiLock?.let {
             if (it.isHeld) it.release()
         }
+    }
+
+    private fun recordPenProbeSample(toolType: Int, pressure: Float, size: Float, tilt: Float, orientation: Float) {
+        penSampleCount += 1
+        when (toolType) {
+            MotionEvent.TOOL_TYPE_STYLUS -> {
+                penStylusCount += 1
+                penLastTool = "stylus"
+            }
+            MotionEvent.TOOL_TYPE_ERASER -> {
+                penEraserCount += 1
+                penLastTool = "eraser"
+            }
+            MotionEvent.TOOL_TYPE_MOUSE -> {
+                penMouseCount += 1
+                penLastTool = "mouse"
+            }
+            else -> {
+                penFingerCount += 1
+                penLastTool = "finger"
+            }
+        }
+        val p = pressure.toDouble().coerceIn(0.0, 2.0)
+        val s = size.toDouble().coerceIn(0.0, 2.0)
+        penPressureLast = p
+        if (p < penPressureMin) penPressureMin = p
+        if (p > penPressureMax) penPressureMax = p
+        if (penPressureBuckets.size < 256) {
+            penPressureBuckets.add((p * 100.0).roundToInt())
+        }
+        penSizeLast = s
+        if (s < penSizeMin) penSizeMin = s
+        if (s > penSizeMax) penSizeMax = s
+        if (penSizeBuckets.size < 256) {
+            penSizeBuckets.add((s * 100.0).roundToInt())
+        }
+        val t = tilt.toDouble()
+        if (kotlin.math.abs(t) > 0.001) penHasTilt = true
+        if (t < penTiltMin) penTiltMin = t
+        if (t > penTiltMax) penTiltMax = t
+        penOrientationLast = orientation.toDouble()
+    }
+
+    private fun recordPenProbeEvent(ev: MotionEvent) {
+        if (ev.pointerCount <= 0) return
+        val act = ev.actionMasked
+        if (act != MotionEvent.ACTION_DOWN && act != MotionEvent.ACTION_MOVE && act != MotionEvent.ACTION_UP) {
+            return
+        }
+        val tool = ev.getToolType(0)
+        val tilt = ev.getAxisValue(MotionEvent.AXIS_TILT, 0)
+        val orient = ev.getAxisValue(MotionEvent.AXIS_ORIENTATION, 0)
+        for (h in 0 until ev.historySize) {
+            recordPenProbeSample(
+                tool,
+                ev.getHistoricalPressure(0, h),
+                ev.getHistoricalSize(0, h),
+                tilt,
+                orient
+            )
+        }
+        recordPenProbeSample(tool, ev.getPressure(0), ev.getSize(0), tilt, orient)
+        if (act == MotionEvent.ACTION_MOVE) {
+            if (penLastTimeMs >= 0) {
+                val dt = ev.eventTime - penLastTimeMs
+                if (dt in 1..249) {
+                    penSumIntervalMs += dt
+                    penIntervalCount += 1
+                }
+            }
+            penLastTimeMs = ev.eventTime
+        } else if (act == MotionEvent.ACTION_UP) {
+            penLastTimeMs = -1
+        }
+    }
+
+    private fun resetPenProbe() {
+        penSampleCount = 0
+        penFingerCount = 0
+        penStylusCount = 0
+        penEraserCount = 0
+        penMouseCount = 0
+        penLastTool = "none"
+        penPressureMin = Double.MAX_VALUE
+        penPressureMax = 0.0
+        penPressureLast = 0.0
+        penPressureBuckets.clear()
+        penSizeMin = Double.MAX_VALUE
+        penSizeMax = 0.0
+        penSizeLast = 0.0
+        penSizeBuckets.clear()
+        penTiltMin = Double.MAX_VALUE
+        penTiltMax = 0.0
+        penHasTilt = false
+        penOrientationLast = 0.0
+        penLastTimeMs = -1
+        penSumIntervalMs = 0
+        penIntervalCount = 0
     }
 
     private fun resetTouchProbe() {

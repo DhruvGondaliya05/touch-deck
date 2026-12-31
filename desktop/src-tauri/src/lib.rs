@@ -15,7 +15,9 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 use tokio::runtime::Runtime;
-use touch_deck_input::{WindowsInputBackend, create_default_gamepad_backend};
+use touch_deck_input::{
+    PenTestReport, WindowsInputBackend, create_default_gamepad_backend, run_tapered_pen_test,
+};
 use touch_deck_net::{
     BlenderBridge, ConnectionDoctorReport, DEFAULT_BLENDER_BRIDGE_PORT, DEFAULT_PORT,
     DeckGalleryEntry, DeckStore, DoctorContext, ImportDecksResult, MdnsAdvertiser, OutgoingSource,
@@ -754,6 +756,16 @@ fn set_auto_accept_files(enabled: bool, state: State<'_, AppState>) {
 }
 
 #[tauri::command]
+async fn run_pen_self_test() -> Result<PenTestReport, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        run_tapered_pen_test()
+    })
+    .await
+    .map_err(|e| format!("Pen test task failed: {e}"))
+}
+
+#[tauri::command]
 fn open_downloads_folder() -> Result<String, String> {
     let dir = clipboard::downloads_touch_deck_dir();
     std::fs::create_dir_all(&dir)
@@ -911,7 +923,7 @@ pub fn run() {
                 .items(&[&show_item, &pause_item, &quit_item])
                 .build()?;
             let mut tray = TrayIconBuilder::new()
-                .tooltip("Touch Deck v1.2.0")
+                .tooltip("Touch Deck v1.2.1")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app_handle, ev| match ev.id().as_ref() {
@@ -1008,6 +1020,7 @@ pub fn run() {
             cancel_file_transfer,
             set_auto_accept_files,
             open_downloads_folder,
+            run_pen_self_test,
             run_connection_doctor,
         ])
         .build(tauri::generate_context!())

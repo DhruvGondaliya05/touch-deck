@@ -18,6 +18,7 @@ import 'ui/blender_screen.dart';
 import 'ui/deck_screen.dart';
 import 'ui/gamepad_screen.dart';
 import 'ui/hub_tabs.dart';
+import 'ui/pen_probe_screen.dart';
 import 'ui/presentation_screen.dart';
 import 'ui/share_screen.dart';
 import 'ui/tactile.dart';
@@ -124,6 +125,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   HubTab _hubTab = HubTab.home;
   ActiveController? _activeController;
   bool _showManual = false;
+  bool _showPenProbe = false;
 
   String _phoneName = 'Android Phone';
   String? _identityBlob;
@@ -1123,6 +1125,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
           haptics: widget.settings.haptics,
           blenderState: _blenderState,
           onLaunch: _launchController,
+          onOpenPenProbe: () => setState(() => _showPenProbe = true),
           onOpenDoctor: () =>
               _openConnectionDoctor(canRetry: _pairedPc != null),
         ),
@@ -1216,6 +1219,18 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       body = Center(child: CircularProgressIndicator(color: p.signal));
     } else if (_pairingInFlight) {
       body = _buildWaitingScreen(p);
+    } else if (_showPenProbe) {
+      body = PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) setState(() => _showPenProbe = false);
+        },
+        child: PenProbeScreen(
+          palette: p,
+          haptics: widget.settings.haptics,
+          onBack: () => setState(() => _showPenProbe = false),
+        ),
+      );
     } else if (_connected && _activeController != null) {
       body = _buildFocusController(p, _activeController!);
     } else {

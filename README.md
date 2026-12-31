@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>Turn an Android phone into a fast, encrypted local Wi-Fi controller for Windows PC.</strong><br />
-  <a href="https://github.com/DhruvGondaliya05/touch-deck/releases/latest"><strong>Download Latest Release (v1.0.0)</strong></a>
+  <a href="https://github.com/DhruvGondaliya05/touch-deck/releases/latest"><strong>Download Latest Release (v2.0.0)</strong></a>
   &nbsp;·&nbsp;
   <a href="#5-minute-setup-install--pair">Quick Start</a>
   &nbsp;·&nbsp;
@@ -19,8 +19,12 @@
 
 Turn an Android phone (Android 10+) into a low-latency, local Wi-Fi controller for a Windows 10/11 PC:
 
+- **Mobile 4-Tab App Shell & Focus Mode** — clean *Home*, *Controllers*, *Share*, and *Settings* tabs that step out of the way when using any full-screen controller.
 - **Trackpad, Keyboard & Media** — smooth cursor control, double-tap-hold drag, two-finger scroll & right-click, pinch zoom, modifier keys, Unicode typing, and media/volume buttons.
-- **Custom Decks & PC Editor** — drag-and-drop buttons, dials, sliders, and toggles with safe shortcut recording, auto-switching per active PC app, JSON import/export, and approval gates for launch actions.
+- **Presentation Remote** — large blind-usable slide controls, start/exit slideshow, black/white screen, session timer with gentle haptic cues, and a spotlight pointer pad.
+- **Custom Decks, Presets & Community Gallery** — drag-and-drop buttons, dials, sliders, and toggles with safe shortcut recording, auto-switching per active PC app, built-in **OBS Studio**, **DaVinci Resolve**, and **Premiere Pro** presets, static `community-decks/` gallery, JSON import/export, and approval gates for launch actions.
+- **Encrypted File & Clipboard Sharing** — LocalSend-style direct transfer for any file type/size over a low-priority encrypted QUIC stream (`64 KiB` chunks, SHA-256 verification, Accept/Decline confirmation, Android Share menu, saves to `Downloads/Touch Deck`) plus 1-tap text/link clipboard sharing without interrupting trackpad latency.
+- **Drawing Tablet (Windows Ink `PT_PEN`, zero driver)** — landscape canvas with `16:9` aspect-ratio guide, Express Keys (Undo/Redo/Brush `[`/`]`/Eraser/modifiers, Left or Right rail), **4 pressure modes** (*Speed* calligraphy taper for bare fingers, *Slider + Heavy*, *Auto / Pen* for active styluses with palm rejection & eraser end, and *Size*), plus Primary Monitor / Full Desktop mapping.
 - **Blender 5.2 LTS Control** — direct viewport Orbit, Pan, Zoom, Move/Rotate/Scale with axis locks & single undo step per gesture, sculpt brush dials, timeline wheel, and saved views over localhost (`127.0.0.1`).
 - **Virtual Xbox 360 Gamepad & Tilt Steering** — asymmetric Xbox 360 landscape layout, multitouch sticks/triggers/D-pad, editable positions, game vibration (rumble), rotation-sensor tilt steering, and a built-in PC Gamepad Tester.
 - **6 Curated Themes × Dark & Light** — *Field Studio* (default), *Monolith*, *Atelier Stone*, *Amber Console*, *Copper Workshop*, and *Ultraviolet Lab*.
@@ -31,11 +35,11 @@ No internet relay, no cloud servers, no accounts, no screen streaming, no analyt
 
 ## 5-Minute Setup (Install & Pair)
 
-> **Downloads:** Grab the Windows installer (`Touch Deck_1.0.0_x64-setup.exe`), Android ARM64 APK (`app-release.apk`), and optional Blender 5.2 extension (`touch_deck_blender-0.3.0.zip`) from the **[Touch Deck Releases page](https://github.com/DhruvGondaliya05/touch-deck/releases/latest)**.
+> **Downloads:** Grab the Windows installer (`Touch Deck_2.0.0_x64-setup.exe`), Android ARM64 APK (`app-release.apk`), and optional Blender 5.2 extension (`touch_deck_blender-0.3.0.zip`) from the **[Touch Deck Releases page](https://github.com/DhruvGondaliya05/touch-deck/releases/latest)**.
 
 ### 1. Install on Windows 10/11
-1. Run `Touch Deck_1.0.0_x64-setup.exe`.
-   - Because v1.0 does not use a paid commercial code-signing certificate yet, Windows SmartScreen may show **“Windows protected your PC”**. Click **More info → Run anyway**.
+1. Run `Touch Deck_2.0.0_x64-setup.exe`.
+   - Because v2.0.0 does not use a paid commercial code-signing certificate yet, Windows SmartScreen may show **“Windows protected your PC”**. Click **More info → Run anyway**.
 2. Approve the Windows administrator prompt during setup. The installer creates one scoped inbound Windows Firewall rule (`Touch Deck (UDP 47830)`) limited to your **local subnet only** (`LocalSubnet`), and removes it cleanly if you uninstall.
 3. Touch Deck opens ready on your Wi-Fi network. Closing the window minimizes it to the **system tray**; right-click the tray icon and choose **Quit Touch Deck** to stop the server and release all held keys.
 
@@ -72,7 +76,7 @@ If your phone cannot connect, tap **Run Connection Doctor** right inside the err
 
 Common causes and fixes:
 - **Phone on mobile data or different Wi-Fi:** Join both devices to the same home router (avoid Guest Wi-Fi).
-- **Windows “Public” Wi-Fi / Firewall blocking UDP 47830:** Re-run the Touch Deck v1.0 installer or allow inbound UDP port `47830` on `LocalSubnet` in Windows Defender Firewall.
+- **Windows “Public” Wi-Fi / Firewall blocking UDP 47830:** Re-run the Touch Deck v2.0.0 installer or allow inbound UDP port `47830` on `LocalSubnet` in Windows Defender Firewall.
 - **Guest, hotel, or college Wi-Fi:** Many public routers block devices from talking directly (AP/client isolation). Turn on a **phone hotspot** and connect your PC to it as a fallback.
 - **Multiple network adapters (WSL / VPN / USB tethering):** Open PC **Settings → Local Wi-Fi server** and make sure the Wi-Fi adapter IPv4 address is selected.
 
@@ -82,8 +86,8 @@ Common causes and fixes:
 
 - **Cannot control admin/UAC/lock screen:** Running as a normal-permission app means Touch Deck cannot interact with elevated administrator windows, UAC prompts, or the Windows lock screen.
 - **Anti-cheat games:** Competitive multiplayer games with anti-cheat systems may reject virtual controllers. Touch Deck never bypasses anti-cheat checks.
-- **Stuck-key safety:** Heartbeats run every `500 ms`. After `1.5 s` of silence, Pause (`Ctrl + Alt + Shift + P`), Disconnect, or Revoke, all held keys, mouse buttons, and gamepad controls are released immediately.
-- **Privacy:** Typed text and pressed keys are never logged or sent anywhere. Private keys are protected by Windows DPAPI (PC) and AndroidKeyStore AES-256-GCM (phone).
+- **Stuck-key safety:** Heartbeats run every `500 ms`. After `1.5 s` of silence, Pause (`Ctrl + Alt + Shift + P`), Disconnect, or Revoke, all held keys, mouse buttons, virtual pen contact, and gamepad controls are released immediately.
+- **Privacy:** Typed text, clipboard contents, drawing coordinates, and pressed keys are never logged or sent anywhere. Private keys are protected by Windows DPAPI (PC) and AndroidKeyStore AES-256-GCM (phone).
 
 ---
 
@@ -93,8 +97,9 @@ Common causes and fixes:
 |---|---|
 | `crates/protocol` | Shared message types, binary codec, running-total tracker, and protocol versioning |
 | `crates/net` | Shared QUIC mTLS networking, pairing, trust store, deck store, Blender bridge, and PC Connection Doctor |
-| `crates/input` | Input backend trait, Windows `SendInput` backend, ViGEmBus gamepad adapter, and fake test backends |
+| `crates/input` | Input backend trait, Windows `SendInput` & `PT_PEN` pen backends, ViGEmBus gamepad adapter, and fake test backends |
 | `crates/mobile-ffi` | `flutter_rust_bridge` API shared with Android |
+| `community-decks/` | Curated static JSON decks (OBS Studio, DaVinci Resolve, Premiere Pro, VS Code, Spotify / Media, Figma) validated in CI |
 | `desktop/` | Windows PC app (Tauri 2 + React + TypeScript + NSIS installer hooks) |
 | `mobile/` | Android phone app (Flutter, Android 10+ / ARM64) |
 | `blender-addon/` | Blender 5.2 LTS Python extension (`GPL-3.0-or-later`) |

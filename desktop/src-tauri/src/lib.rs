@@ -1,4 +1,5 @@
 mod app_watcher;
+mod clipboard;
 mod hotkey;
 
 use app_watcher::{AppWatcherHandle, list_visible_apps, safe_launch};
@@ -17,9 +18,9 @@ use tokio::runtime::Runtime;
 use touch_deck_input::{WindowsInputBackend, create_default_gamepad_backend};
 use touch_deck_net::{
     BlenderBridge, ConnectionDoctorReport, DEFAULT_BLENDER_BRIDGE_PORT, DEFAULT_PORT,
-    DeckGalleryEntry, DeckStore, DoctorContext, ImportDecksResult, MdnsAdvertiser, PairedDevice,
-    ServerMetrics, TouchDeckServer, TrustStore, candidate_bind_ips, deck_gallery,
-    load_or_create_pc_identity, preferred_local_ipv4, run_pc_connection_doctor,
+    DeckGalleryEntry, DeckStore, DoctorContext, ImportDecksResult, MdnsAdvertiser, OutgoingSource,
+    PairedDevice, ServerMetrics, TouchDeckServer, TransferSnapshot, TrustStore, candidate_bind_ips,
+    deck_gallery, load_or_create_pc_identity, preferred_local_ipv4, run_pc_connection_doctor,
 };
 use touch_deck_protocol::{DeckBundle, LaunchTarget};
 
@@ -242,6 +243,11 @@ impl AppState {
             srv.attach_blender_bridge(Arc::clone(br));
         }
         srv.attach_gamepad_backend(create_default_gamepad_backend());
+        srv.configure_transfer(
+            Some(clipboard::downloads_touch_deck_dir()),
+            Some(Arc::new(clipboard::write_clipboard_text)),
+            Some(Arc::new(clipboard::read_clipboard_text)),
+        );
         if let Ok(mut guard) = self.server.lock() {
             *guard = Some(srv);
         }
@@ -610,6 +616,152 @@ async fn run_connection_doctor(
         .map_err(|e| format!("Connection Doctor task failed: {e}"))
 }
 
+fn offer_path_with_server(
+    srv: &TouchDeckServer<WindowsInputBackend>,
+    path: &std::path::Path,
+) -> Result<String, String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("Could not read file info: {e}"))?;
+    if !meta.is_file() {
+        return Err("Only regular files can be shared (zip folders first).".to_string());
+    }
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file")
+        .to_string();
+    let mime = clipboard::guess_mime(path);
+    srv.offer_file(
+        OutgoingSource::Path(path.to_path_buf()),
+        &name,
+        meta.len(),
+        mime,
+    )
+}
+
+#[tauri::command]
+fn get_share_state(state: State<'_, AppState>) -> TransferSnapshot {
+    if let Ok(guard) = state.server.lock()
+        && let Some(srv) = guard.as_ref()
+    {
+        return srv.transfer_snapshot();
+    }
+    TransferSnapshot {
+        receive_dir: Some(clipboard::downloads_touch_deck_dir().display().to_string()),
+        ..TransferSnapshot::default()
+    }
+}
+
+#[tauri::command]
+fn send_pc_clipboard(state: State<'_, AppState>) -> Result<usize, String> {
+    let text = clipboard::read_clipboard_text()?
+        .ok_or_else(|| "Windows clipboard has no text to send.".to_string())?;
+    let chars = text.chars().count();
+    let guard = state
+        .server
+        .lock()
+        .map_err(|_| "Server lock poisoned".to_string())?;
+    let srv = guard
+        .as_ref()
+        .ok_or_else(|| "Start the server first.".to_string())?;
+    srv.send_clipboard_text(&text)?;
+    Ok(chars)
+}
+
+#[tauri::command]
+fn pull_phone_clipboard(state: State<'_, AppState>) -> Result<(), String> {
+    let guard = state
+        .server
+        .lock()
+        .map_err(|_| "Server lock poisoned".to_string())?;
+    let srv = guard
+        .as_ref()
+        .ok_or_else(|| "Start the server first.".to_string())?;
+    srv.request_clipboard()
+}
+
+#[tauri::command]
+async fn pick_and_send_files(state: State<'_, AppState>) -> Result<usize, String> {
+    let paths = tauri::async_runtime::spawn_blocking(clipboard::pick_files_native)
+        .await
+        .map_err(|e| format!("Picker task failed: {e}"))??;
+    if paths.is_empty() {
+        return Ok(0);
+    }
+    let guard = state
+        .server
+        .lock()
+        .map_err(|_| "Server lock poisoned".to_string())?;
+    let srv = guard
+        .as_ref()
+        .ok_or_else(|| "Start the server first.".to_string())?;
+    let mut sent = 0usize;
+    for p in paths {
+        offer_path_with_server(srv, &p)?;
+        sent += 1;
+    }
+    Ok(sent)
+}
+
+#[tauri::command]
+fn send_pc_files(paths: Vec<String>, state: State<'_, AppState>) -> Result<usize, String> {
+    let guard = state
+        .server
+        .lock()
+        .map_err(|_| "Server lock poisoned".to_string())?;
+    let srv = guard
+        .as_ref()
+        .ok_or_else(|| "Start the server first.".to_string())?;
+    let mut sent = 0usize;
+    for raw in paths {
+        offer_path_with_server(srv, std::path::Path::new(&raw))?;
+        sent += 1;
+    }
+    Ok(sent)
+}
+
+#[tauri::command]
+fn respond_file_offer(
+    transfer_id: String,
+    accepted: bool,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let guard = state
+        .server
+        .lock()
+        .map_err(|_| "Server lock poisoned".to_string())?;
+    let srv = guard
+        .as_ref()
+        .ok_or_else(|| "Start the server first.".to_string())?;
+    srv.respond_file_offer(&transfer_id, accepted)
+}
+
+#[tauri::command]
+fn cancel_file_transfer(transfer_id: String, state: State<'_, AppState>) {
+    if let Ok(guard) = state.server.lock()
+        && let Some(srv) = guard.as_ref()
+    {
+        srv.cancel_transfer(&transfer_id);
+    }
+}
+
+#[tauri::command]
+fn set_auto_accept_files(enabled: bool, state: State<'_, AppState>) {
+    if let Ok(guard) = state.server.lock()
+        && let Some(srv) = guard.as_ref()
+    {
+        srv.set_transfer_auto_accept(enabled);
+    }
+}
+
+#[tauri::command]
+fn open_downloads_folder() -> Result<String, String> {
+    let dir = clipboard::downloads_touch_deck_dir();
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Could not create Downloads\\Touch Deck: {e}"))?;
+    let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
+    Ok(dir.display().to_string())
+}
+
 #[tauri::command]
 fn open_blender_addon_folder(app: tauri::AppHandle) -> Result<String, String> {
     let mut candidates = Vec::new();
@@ -759,7 +911,7 @@ pub fn run() {
                 .items(&[&show_item, &pause_item, &quit_item])
                 .build()?;
             let mut tray = TrayIconBuilder::new()
-                .tooltip("Touch Deck v1.1.0")
+                .tooltip("Touch Deck v1.2.0")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app_handle, ev| match ev.id().as_ref() {
@@ -810,6 +962,15 @@ pub fn run() {
                 // Keep Touch Deck running in the tray; Quit releases all keys cleanly.
                 api.prevent_close();
                 let _ = window.hide();
+            } else if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                let st: State<'_, AppState> = window.app_handle().state();
+                if let Ok(guard) = st.server.lock()
+                    && let Some(srv) = guard.as_ref()
+                {
+                    for p in paths {
+                        let _ = offer_path_with_server(srv, p);
+                    }
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -838,6 +999,15 @@ pub fn run() {
             refresh_gamepad_driver,
             get_gamepad_live,
             test_gamepad_rumble,
+            get_share_state,
+            send_pc_clipboard,
+            pull_phone_clipboard,
+            pick_and_send_files,
+            send_pc_files,
+            respond_file_offer,
+            cancel_file_transfer,
+            set_auto_accept_files,
+            open_downloads_folder,
             run_connection_doctor,
         ])
         .build(tauri::generate_context!())

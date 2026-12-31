@@ -11,6 +11,7 @@ pub mod net_info;
 pub mod pairing;
 pub mod server;
 pub mod tls;
+pub mod transfer;
 pub mod trust_store;
 
 pub use blender_bridge::{BlenderBridge, DEFAULT_BLENDER_BRIDGE_PORT};
@@ -39,5 +40,10 @@ pub use pairing::{PAIRING_TTL, PairingSession};
 pub use server::{
     DEFAULT_PORT, LaunchHandler, LiveGamepadSnapshot, PairingQrInfo, PendingApproval,
     ServerMetrics, TouchDeckServer,
+};
+pub use transfer::{
+    ClipboardReadHandler, ClipboardWriteHandler, OutgoingSource, STREAM_D_PRIORITY,
+    STREAM_D_ROLE_BYTE, TransferDirection, TransferItem, TransferManager, TransferSnapshot,
+    TransferStatus, unique_path_in_dir,
 };
 pub use trust_store::{PairedDevice, TrustStore};

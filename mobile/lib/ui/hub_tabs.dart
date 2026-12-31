@@ -647,7 +647,7 @@ class HubHomeTab extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'Direct local Wi-Fi transfer arrives in Milestone 11',
+                        'Direct local Wi-Fi file & clipboard sharing',
                         style: TextStyle(
                           fontFamily: p.bodyFont,
                           fontSize: 11.5,
@@ -1550,7 +1550,7 @@ class HubSettingsTab extends StatelessWidget {
                 ],
                 const SizedBox(height: 12),
                 Text(
-                  'Touch Deck v2.0.0-dev (Milestone 10) · Protocol v1\nMIT License — Copyright (c) 2026 Dhruv Gondaliya.\nLocal Wi-Fi only · No accounts, cloud, or analytics.',
+                  'Touch Deck v2.0.0-dev (Milestone 11) · Protocol v1\nMIT License — Copyright (c) 2026 Dhruv Gondaliya.\nLocal Wi-Fi only · No accounts, cloud, or analytics.',
                   style: TextStyle(
                     fontFamily: p.bodyFont,
                     fontSize: 12,

@@ -10,6 +10,7 @@ import 'design/tokens.dart';
 import 'pairing_store.dart';
 import 'qr_scanner_screen.dart';
 import 'settings_store.dart';
+import 'share_models.dart';
 import 'src/rust/api.dart' as rust;
 import 'src/rust/frb_generated.dart';
 import 'ui/app_shell.dart';
@@ -18,6 +19,7 @@ import 'ui/deck_screen.dart';
 import 'ui/gamepad_screen.dart';
 import 'ui/hub_tabs.dart';
 import 'ui/presentation_screen.dart';
+import 'ui/share_screen.dart';
 import 'ui/tactile.dart';
 import 'ui/trackpad_screen.dart';
 
@@ -142,6 +144,14 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
   int _rumbleSmall = 0;
   int _rumbleVersion = -1;
 
+  ShareSnapshot _shareSnapshot = const ShareSnapshot();
+  int _shareVersion = -1;
+  int _lastIncomingClipVer = 0;
+  String? _shareNotice;
+  String? _shareError;
+  List<PendingSharedEntry> _pendingShares = const [];
+  final Set<String> _committingIds = {};
+
   Map<String, num> _nativeProbe = const {};
   rust.MetricsSnapshot? _metrics;
   Timer? _pollTimer;
@@ -179,6 +189,48 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
           setState(() => _mdnsAddr = found);
         }
       }
+    } else if (call.method == 'onPendingShares') {
+      await _drainPendingShares();
+    }
+  }
+
+  Future<void> _drainPendingShares() async {
+    try {
+      final raw = await _platform.invokeListMethod<dynamic>(
+        'drainPendingShares',
+      );
+      if (raw == null || raw.isEmpty) return;
+      final incoming = <PendingSharedEntry>[];
+      for (final item in raw) {
+        if (item is Map<dynamic, dynamic>) {
+          final parsed = PendingSharedEntry.fromMap(item);
+          if (parsed != null) incoming.add(parsed);
+        }
+      }
+      if (incoming.isNotEmpty && mounted) {
+        setState(() {
+          _pendingShares = [..._pendingShares, ...incoming];
+          _activeController = null;
+          _hubTab = HubTab.share;
+          _shareNotice =
+              'Received ${incoming.length} shared item(s). Tap Send to transfer.';
+          _shareError = null;
+        });
+      }
+    } on MissingPluginException {
+      // Ignored in tests.
+    }
+  }
+
+  Future<void> _configureTransferDir() async {
+    if (widget.initError != null) return;
+    try {
+      final dir = await _platform.invokeMethod<String>('getTempReceiveDir');
+      if (dir != null && dir.isNotEmpty) {
+        rust.setTransferReceiveDir(dir: dir);
+      }
+    } on MissingPluginException {
+      // Ignored in tests.
     }
   }
 
@@ -215,6 +267,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       _loading = false;
     });
     if (pc != null) _startMdns();
+    await _drainPendingShares();
   }
 
   @override
@@ -373,6 +426,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       await _stopMdns();
       await _acquireDeviceLocks();
       await _resetProbes();
+      await _configureTransferDir();
       _startPolling();
       if (!mounted) return;
       setState(() {
@@ -425,6 +479,7 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       await _stopMdns();
       await _acquireDeviceLocks();
       await _resetProbes();
+      await _configureTransferDir();
       _startPolling();
       if (!mounted) return;
       setState(() {
@@ -505,6 +560,10 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
       _activeController = null;
       _rumbleLarge = 0;
       _rumbleSmall = 0;
+      _shareSnapshot = const ShareSnapshot();
+      _shareVersion = -1;
+      _lastIncomingClipVer = 0;
+      _committingIds.clear();
       _pairingInFlight = false;
       _sasCode = null;
       _metrics = null;
@@ -671,6 +730,13 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
         nextBlState = BlenderState.tryParse(blSnap.stateJson);
       }
       final nextRmVer = rmSnap.version.toInt();
+      final shareSnap = rust.getShareState();
+      final nextShareVer = shareSnap.version.toInt();
+      final nextClipVer = shareSnap.incomingClipboardVersion.toInt();
+      ShareSnapshot nextShare = _shareSnapshot;
+      if (nextShareVer != _shareVersion) {
+        nextShare = ShareSnapshot.tryParse(shareSnap.snapshotJson);
+      }
       setState(() {
         _metrics = snap;
         _nativeProbe = nativeStats;
@@ -685,8 +751,203 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
           _rumbleLarge = rmSnap.largeMotor;
           _rumbleSmall = rmSnap.smallMotor;
         }
+        _shareVersion = nextShareVer;
+        _shareSnapshot = nextShare;
       });
+      if (nextClipVer > _lastIncomingClipVer) {
+        _lastIncomingClipVer = nextClipVer;
+        final text = rust.takeIncomingClipboard();
+        if (text != null && text.isNotEmpty) {
+          try {
+            await _platform.invokeMethod<void>('writeClipboard', {
+              'text': text,
+            });
+            if (mounted) {
+              setState(() {
+                _shareNotice = 'Copied ${text.length} characters from PC.';
+                _shareError = null;
+              });
+            }
+          } catch (e) {
+            if (mounted) setState(() => _shareError = '$e');
+          }
+        }
+      }
+      for (final item in nextShare.items) {
+        if (item.isCompleted &&
+            item.needsAndroidCommit &&
+            item.savedPath != null &&
+            !_committingIds.contains(item.transferId)) {
+          _committingIds.add(item.transferId);
+          _commitIncomingToDownloads(item);
+        }
+      }
     });
+  }
+
+  Future<void> _commitIncomingToDownloads(ShareItem item) async {
+    try {
+      final displayPath = await _platform.invokeMethod<String>(
+        'commitToDownloads',
+        {
+          'tempPath': item.savedPath,
+          'fileName': item.fileName,
+          'mime': item.mime,
+        },
+      );
+      if (displayPath != null && displayPath.isNotEmpty) {
+        rust.markAndroidFileCommitted(
+          transferId: item.transferId,
+          displayPath: displayPath,
+        );
+        if (mounted) {
+          setState(() {
+            _shareNotice = 'Saved ${item.fileName} to $displayPath';
+            _shareError = null;
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _shareError = 'Could not save ${item.fileName}: $e');
+      }
+    } finally {
+      _committingIds.remove(item.transferId);
+    }
+  }
+
+  Future<void> _sendPhoneClipboard() async {
+    try {
+      final text = await _platform.invokeMethod<String>('readClipboard');
+      if (text == null || text.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _shareError =
+                'Clipboard is empty or blocked (keep Touch Deck on screen).';
+            _shareNotice = null;
+          });
+        }
+        return;
+      }
+      rust.sendClipboardText(text: text);
+      if (mounted) {
+        setState(() {
+          _shareNotice = 'Sent ${text.length} characters to PC clipboard.';
+          _shareError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _shareError = '$e');
+    }
+  }
+
+  void _pullPcClipboard() {
+    try {
+      rust.requestRemoteClipboard();
+      if (mounted) {
+        setState(() {
+          _shareNotice = 'Requesting clipboard from PC…';
+          _shareError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _shareError = '$e');
+    }
+  }
+
+  Future<void> _sendContentUri(String uri, String name, String mime) async {
+    final opened = await _platform.invokeMapMethod<String, dynamic>(
+      'openContentForSend',
+      {'uri': uri},
+    );
+    if (opened == null) {
+      throw StateError('Could not open $name.');
+    }
+    final mode = opened['mode']?.toString();
+    final safeName = opened['name']?.toString() ?? name;
+    final resolvedMime = opened['mime']?.toString() ?? mime;
+    if (mode == 'fd') {
+      final fd = (opened['fd'] as num).toInt();
+      final size = (opened['size'] as num).toInt();
+      rust.offerLocalFd(
+        fd: fd,
+        sizeBytes: BigInt.from(size),
+        displayName: safeName,
+        mime: resolvedMime,
+      );
+    } else {
+      final tmpPath = opened['path']?.toString() ?? '';
+      try {
+        rust.offerLocalFile(
+          path: tmpPath,
+          displayName: safeName,
+          mime: resolvedMime,
+        );
+      } catch (e) {
+        await _platform.invokeMethod<void>('cleanupTempFile', {
+          'path': tmpPath,
+        });
+        rethrow;
+      }
+    }
+  }
+
+  Future<void> _pickAndSendFiles() async {
+    try {
+      final picked = await _platform.invokeListMethod<dynamic>('pickFiles');
+      if (picked == null || picked.isEmpty) return;
+      var sent = 0;
+      for (final raw in picked) {
+        if (raw is Map<dynamic, dynamic>) {
+          final uri = raw['uri']?.toString() ?? '';
+          if (uri.isEmpty) continue;
+          await _sendContentUri(
+            uri,
+            raw['name']?.toString() ?? 'file',
+            raw['mime']?.toString() ?? 'application/octet-stream',
+          );
+          sent += 1;
+        }
+      }
+      if (mounted && sent > 0) {
+        setState(() {
+          _shareNotice = 'Offered $sent file(s) to PC.';
+          _shareError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _shareError = '$e');
+    }
+  }
+
+  Future<void> _sendAllPendingShares() async {
+    final queue = List<PendingSharedEntry>.from(_pendingShares);
+    if (queue.isEmpty) return;
+    try {
+      var count = 0;
+      for (final entry in queue) {
+        if (entry.isText && entry.text != null) {
+          rust.sendClipboardText(text: entry.text!);
+          count += 1;
+        } else if (entry.uri != null) {
+          await _sendContentUri(
+            entry.uri!,
+            entry.name ?? 'shared-file',
+            entry.mime ?? 'application/octet-stream',
+          );
+          count += 1;
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _pendingShares = const [];
+          _shareNotice = 'Sent $count shared item(s) to PC.';
+          _shareError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _shareError = '$e');
+    }
   }
 
   Future<void> _toggleOrientation(bool toLandscape) async {
@@ -819,12 +1080,34 @@ class _TouchDeckHomeState extends State<TouchDeckHome>
           onOpenDoctor: () =>
               _openConnectionDoctor(canRetry: _pairedPc != null),
         ),
-        HubTab.share => HubShareTab(
+        HubTab.share => ShareScreen(
           palette: p,
           connected: _connected,
+          pcName: _pairedPc?.pcName ?? 'PC',
           rttMedianUs: rttUs,
+          haptics: widget.settings.haptics,
+          snapshot: _shareSnapshot,
+          pendingShares: _pendingShares,
+          notice: _shareNotice,
+          error: _shareError,
           onOpenDoctor: () =>
               _openConnectionDoctor(canRetry: _pairedPc != null),
+          onSendClipboard: _sendPhoneClipboard,
+          onPullClipboard: _pullPcClipboard,
+          onPickFiles: _pickAndSendFiles,
+          onSendPendingShares: _sendAllPendingShares,
+          onClearPendingShares: () => setState(() => _pendingShares = const []),
+          onRespondOffer: (id, accepted) {
+            try {
+              rust.respondFileOffer(transferId: id, accepted: accepted);
+            } catch (e) {
+              setState(() => _shareError = '$e');
+            }
+          },
+          onCancelTransfer: (id) => rust.cancelTransfer(transferId: id),
+          onToggleAutoAccept: (enabled) =>
+              rust.setTransferAutoAccept(enabled: enabled),
+          onGoHome: () => setState(() => _hubTab = HubTab.home),
         ),
         HubTab.settings => HubSettingsTab(
           palette: p,

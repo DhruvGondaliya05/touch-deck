@@ -15,6 +15,10 @@ use crate::identity::{
 };
 use crate::pairing::{PAIRING_TTL, PairingSession, TokenError};
 use crate::tls::build_server_config;
+use crate::transfer::{
+    ClipboardReadHandler, ClipboardWriteHandler, OutgoingSource, STREAM_D_PRIORITY,
+    STREAM_D_ROLE_BYTE, TransferManager, TransferSnapshot,
+};
 use crate::trust_store::{PairedDevice, TrustStore};
 use quinn::{Connection, Endpoint, RecvStream, SendStream};
 use rustls::pki_types::CertificateDer;
@@ -140,6 +144,8 @@ struct SharedState<B: InputBackend + Send + 'static> {
     gamepad: Mutex<Box<dyn GamepadBackend>>,
     gamepad_seq: Mutex<Option<u32>>,
     gamepad_live: Mutex<LiveGamepadSnapshot>,
+    last_input_us: Arc<AtomicU64>,
+    transfer: Mutex<Arc<TransferManager>>,
     input_stats: Mutex<RollingWindow<256>>,
     telemetry: Mutex<ServerMetrics>,
 }
@@ -274,9 +280,20 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
             ..ServerMetrics::default()
         };
 
+        let epoch_start = Instant::now();
+        let last_input_us = Arc::new(AtomicU64::new(0));
+        let default_transfer = TransferManager::new(
+            None,
+            true,
+            Arc::clone(&last_input_us),
+            epoch_start,
+            None,
+            None,
+        );
+
         let shared = Arc::new(SharedState {
             pc_fp: identity.fp_full,
-            epoch_start: Instant::now(),
+            epoch_start,
             paused: AtomicBool::new(false),
             client_active: AtomicBool::new(false),
             pairing_open,
@@ -311,6 +328,8 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
             gamepad: Mutex::new(Box::new(NoopGamepadBackend)),
             gamepad_seq: Mutex::new(None),
             gamepad_live: Mutex::new(LiveGamepadSnapshot::default()),
+            last_input_us,
+            transfer: Mutex::new(default_transfer),
             input_stats: Mutex::new(RollingWindow::new()),
             telemetry: Mutex::new(metrics),
         });
@@ -492,6 +511,68 @@ impl<B: InputBackend + Send + 'static> TouchDeckServer<B> {
         if let Ok(mut seq) = self.shared.gamepad_seq.lock() {
             *seq = None;
         }
+    }
+
+    pub fn configure_transfer(
+        &self,
+        receive_dir: Option<std::path::PathBuf>,
+        clip_write: Option<ClipboardWriteHandler>,
+        clip_read: Option<ClipboardReadHandler>,
+    ) {
+        let mgr = TransferManager::new(
+            receive_dir,
+            true,
+            Arc::clone(&self.shared.last_input_us),
+            self.shared.epoch_start,
+            clip_write,
+            clip_read,
+        );
+        if let Ok(mut g) = self.shared.transfer.lock() {
+            *g = mgr;
+        }
+    }
+
+    pub fn transfer_manager(&self) -> Arc<TransferManager> {
+        self.shared
+            .transfer
+            .lock()
+            .expect("transfer lock poisoned")
+            .clone()
+    }
+
+    pub fn transfer_snapshot(&self) -> TransferSnapshot {
+        self.transfer_manager().snapshot()
+    }
+
+    pub fn send_clipboard_text(&self, text: &str) -> Result<(), String> {
+        self.transfer_manager().send_clipboard_text(text)
+    }
+
+    pub fn request_clipboard(&self) -> Result<(), String> {
+        self.transfer_manager().request_clipboard()
+    }
+
+    pub fn offer_file(
+        &self,
+        source: OutgoingSource,
+        display_name: &str,
+        size_bytes: u64,
+        mime: &str,
+    ) -> Result<String, String> {
+        self.transfer_manager()
+            .offer_file(source, display_name, size_bytes, mime)
+    }
+
+    pub fn respond_file_offer(&self, transfer_id: &str, accepted: bool) -> Result<(), String> {
+        self.transfer_manager().respond_offer(transfer_id, accepted)
+    }
+
+    pub fn cancel_transfer(&self, transfer_id: &str) {
+        self.transfer_manager().cancel_transfer(transfer_id);
+    }
+
+    pub fn set_transfer_auto_accept(&self, enabled: bool) {
+        self.transfer_manager().set_auto_accept(enabled);
     }
 
     pub fn reset_gamepad(&self) {
@@ -1435,6 +1516,7 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
                 continue;
             };
             let t_recv = dg_shared.now_us();
+            dg_shared.last_input_us.store(t_recv, Ordering::Relaxed);
             count += 1;
             if dg_shared.paused.load(Ordering::Relaxed) {
                 continue;
@@ -1508,7 +1590,8 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
         }
     });
 
-    // Stream C task: server-initiated PC -> Phone deck sync & active-app switch push.
+    // Stream C + Stream D server-initiated task (strictly ordered so client
+    // `accept_bi()` #1 is always Stream C and #2 is always Stream D).
     let sync_conn = conn.clone();
     let sync_shared = Arc::clone(&shared);
     let mut sync_rx = shared.sync_tx.subscribe();
@@ -1532,6 +1615,15 @@ async fn run_active_session<B: InputBackend + Send + 'static>(
             && sync_send.write_all(&bl_frame).await.is_err()
         {
             return;
+        }
+        // Open low-priority Stream D after Stream C's initial frame is written.
+        if let Ok((mut xfer_send, xfer_recv)) = sync_conn.open_bi().await {
+            let _ = xfer_send.set_priority(STREAM_D_PRIORITY);
+            if xfer_send.write_all(&[STREAM_D_ROLE_BYTE]).await.is_ok()
+                && let Ok(mgr) = sync_shared.transfer.lock().map(|g| Arc::clone(&g))
+            {
+                tokio::spawn(mgr.run_stream(xfer_send, xfer_recv));
+            }
         }
         loop {
             match sync_rx.recv().await {
@@ -1709,6 +1801,9 @@ fn cleanup_client<B: InputBackend + Send + 'static>(shared: &Arc<SharedState<B>>
     }
     if let Ok(mut fp) = shared.active_client_fp.lock() {
         *fp = None;
+    }
+    if let Ok(mgr) = shared.transfer.lock().map(|g| Arc::clone(&g)) {
+        mgr.cleanup_on_disconnect();
     }
     shared.client_active.store(false, Ordering::SeqCst);
     if let Ok(mut tel) = shared.telemetry.lock() {

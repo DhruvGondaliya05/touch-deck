@@ -232,7 +232,7 @@ fn low_latency_transport() -> quinn::TransportConfig {
     if let Ok(timeout) = quinn::IdleTimeout::try_from(std::time::Duration::from_secs(5)) {
         cfg.max_idle_timeout(Some(timeout));
     }
-    cfg.max_concurrent_bidi_streams(4u32.into());
+    cfg.max_concurrent_bidi_streams(8u32.into());
     cfg.max_concurrent_uni_streams(0u32.into());
     cfg.datagram_receive_buffer_size(Some(64 * 1024));
     cfg.datagram_send_buffer_size(64 * 1024);

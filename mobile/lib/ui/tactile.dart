@@ -488,6 +488,7 @@ class _TdSignalButtonState extends State<TdSignalButton> {
           curve: TouchDeckMetrics.motionCurve,
           transform: Matrix4.translationValues(0, travel, 0),
           height: widget.height,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           alignment: Alignment.center,
           decoration: TdDecor.key(
             p,

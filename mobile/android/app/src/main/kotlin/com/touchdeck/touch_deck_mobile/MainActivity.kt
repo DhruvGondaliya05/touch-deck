@@ -1,15 +1,26 @@
 package com.touchdeck.touch_deck_mobile
 
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import java.io.FileOutputStream
 import java.net.Inet4Address
 import android.os.Build
 import android.os.Handler
@@ -45,8 +56,11 @@ class MainActivity : FlutterActivity() {
     private val mdnsType = "_touchdeck._udp."
     private val gcmIvBytes = 12
     private val gcmTagBits = 128
+    private val pickFilesReqCode = 47832
 
     private var channel: MethodChannel? = null
+    private var pendingPickResult: MethodChannel.Result? = null
+    private val pendingSharedItems = mutableListOf<Map<String, Any?>>()
     private var wifiLock: WifiManager.WifiLock? = null
     private var nsdManager: NsdManager? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
@@ -76,6 +90,17 @@ class MainActivity : FlutterActivity() {
     private var maxIntervalMs: Long = 0
     private var sumIntervalMs: Long = 0
     private var intervalCount: Long = 0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -214,6 +239,93 @@ class MainActivity : FlutterActivity() {
                 "getNetworkInfo" -> {
                     result.success(readNetworkInfo())
                 }
+                "getNetworkInfo" -> {
+                    result.success(readNetworkInfo())
+                }
+                "readClipboard" -> {
+                    try {
+                        result.success(readClipboardText())
+                    } catch (e: Exception) {
+                        result.error("CLIP", e.message, null)
+                    }
+                }
+                "writeClipboard" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    try {
+                        writeClipboardText(text)
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("CLIP", e.message, null)
+                    }
+                }
+                "getTempReceiveDir" -> {
+                    val dir = File(cacheDir, "incoming_part")
+                    if (!dir.exists()) dir.mkdirs()
+                    result.success(dir.absolutePath)
+                }
+                "pickFiles" -> {
+                    if (pendingPickResult != null) {
+                        result.error("BUSY", "File picker is already open.", null)
+                    } else {
+                        pendingPickResult = result
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                        }
+                        try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, pickFilesReqCode)
+                        } catch (e: Exception) {
+                            pendingPickResult = null
+                            result.error("PICKER", e.message, null)
+                        }
+                    }
+                }
+                "drainPendingShares" -> {
+                    val copy = ArrayList(pendingSharedItems)
+                    pendingSharedItems.clear()
+                    result.success(copy)
+                }
+                "openContentForSend" -> {
+                    val uriStr = call.argument<String>("uri")
+                    if (uriStr.isNullOrBlank()) {
+                        result.error("ARG", "Missing URI", null)
+                    } else {
+                        Thread {
+                            try {
+                                val payload = openContentUriForSend(Uri.parse(uriStr))
+                                runOnUiThread { result.success(payload) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("OPEN", e.message ?: "Failed to open file", null) }
+                            }
+                        }.start()
+                    }
+                }
+                "commitToDownloads" -> {
+                    val tempPath = call.argument<String>("tempPath")
+                    val fileName = call.argument<String>("fileName") ?: "received-file"
+                    val mime = call.argument<String>("mime") ?: "application/octet-stream"
+                    if (tempPath.isNullOrBlank()) {
+                        result.error("ARG", "Missing tempPath", null)
+                    } else {
+                        Thread {
+                            try {
+                                val displayPath = commitTempFileToDownloads(File(tempPath), fileName, mime)
+                                runOnUiThread { result.success(displayPath) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("SAVE", e.message ?: "Could not save to Downloads", null) }
+                            }
+                        }.start()
+                    }
+                }
+                "cleanupTempFile" -> {
+                    val tempPath = call.argument<String>("path")
+                    if (!tempPath.isNullOrBlank()) {
+                        cleanupCacheFileSafe(File(tempPath))
+                    }
+                    result.success(null)
+                }
                 "getTouchProbeStats" -> {
                     val avgMs = if (intervalCount > 0) {
                         sumIntervalMs.toDouble() / intervalCount.toDouble()
@@ -234,6 +346,194 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun readClipboardText(): String? {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
+        if (!cm.hasPrimaryClip()) return null
+        val clip = cm.primaryClip ?: return null
+        if (clip.itemCount == 0) return null
+        return clip.getItemAt(0).coerceToText(this)?.toString()
+    }
+
+    private fun writeClipboardText(text: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            ?: throw IllegalStateException("Clipboard service unavailable.")
+        cm.setPrimaryClip(ClipData.newPlainText("Touch Deck", text))
+    }
+
+    private fun queryUriMeta(uri: Uri): Triple<String, Long, String> {
+        var name = "shared-file"
+        var size = -1L
+        val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val nIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val sIdx = c.getColumnIndex(OpenableColumns.SIZE)
+                if (nIdx >= 0 && !c.isNull(nIdx)) name = c.getString(nIdx)
+                if (sIdx >= 0 && !c.isNull(sIdx)) size = c.getLong(sIdx)
+            }
+        }
+        return Triple(name, size, mime)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action ?: return
+        var added = false
+        if (action == Intent.ACTION_SEND) {
+            val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (streamUri != null) {
+                val (name, size, mime) = queryUriMeta(streamUri)
+                pendingSharedItems.add(
+                    mapOf("kind" to "uri", "uri" to streamUri.toString(), "name" to name, "size" to size, "mime" to mime)
+                )
+                added = true
+            } else {
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                if (!text.isNullOrBlank()) {
+                    pendingSharedItems.add(mapOf("kind" to "text", "text" to text))
+                    added = true
+                }
+            }
+        } else if (action == Intent.ACTION_SEND_MULTIPLE) {
+            val uris = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+            }
+            uris?.forEach { uri ->
+                val (name, size, mime) = queryUriMeta(uri)
+                pendingSharedItems.add(
+                    mapOf("kind" to "uri", "uri" to uri.toString(), "name" to name, "size" to size, "mime" to mime)
+                )
+                added = true
+            }
+        }
+        if (added) {
+            runOnUiThread {
+                channel?.invokeMethod("onPendingShares", null)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != pickFilesReqCode) return
+        val cb = pendingPickResult ?: return
+        pendingPickResult = null
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            cb.success(emptyList<Map<String, Any?>>())
+            return
+        }
+        val items = mutableListOf<Map<String, Any?>>()
+        val clip = data.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) {
+                val uri = clip.getItemAt(i).uri ?: continue
+                val (name, size, mime) = queryUriMeta(uri)
+                items.add(mapOf("uri" to uri.toString(), "name" to name, "size" to size, "mime" to mime))
+            }
+        } else {
+            data.data?.let { uri ->
+                val (name, size, mime) = queryUriMeta(uri)
+                items.add(mapOf("uri" to uri.toString(), "name" to name, "size" to size, "mime" to mime))
+            }
+        }
+        cb.success(items)
+    }
+
+    private fun openContentUriForSend(uri: Uri): Map<String, Any?> {
+        val (name, knownSize, mime) = queryUriMeta(uri)
+        // Prefer zero-copy detached FD when size is known so large videos don't double disk use.
+        if (knownSize >= 0) {
+            try {
+                val pfd = contentResolver.openFileDescriptor(uri, "r")
+                if (pfd != null) {
+                    val statSize = pfd.statSize
+                    if (statSize >= 0) {
+                        val fd = pfd.detachFd()
+                        return mapOf("mode" to "fd", "fd" to fd, "size" to statSize, "name" to name, "mime" to mime)
+                    } else {
+                        pfd.close()
+                    }
+                }
+            } catch (_: Exception) {
+                // Fall back to streaming into cacheDir below.
+            }
+        }
+        val outDir = File(cacheDir, "share_out")
+        if (!outDir.exists()) outDir.mkdirs()
+        val safeTmp = File(outDir, "send_${System.nanoTime()}.bin")
+        val input = contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Cannot open selected file.")
+        input.use { src ->
+            FileOutputStream(safeTmp).use { dst ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = src.read(buf)
+                    if (n <= 0) break
+                    dst.write(buf, 0, n)
+                }
+            }
+        }
+        return mapOf("mode" to "path", "path" to safeTmp.absolutePath, "size" to safeTmp.length(), "name" to name, "mime" to mime)
+    }
+
+    private fun commitTempFileToDownloads(tempFile: File, fileName: String, mime: String): String {
+        val safeRoot = cacheDir.canonicalPath
+        if (!tempFile.canonicalPath.startsWith(safeRoot)) {
+            throw SecurityException("Refused to move file outside app cache.")
+        }
+        val resolver = contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+            put(MediaStore.Downloads.MIME_TYPE, mime.ifBlank { "application/octet-stream" })
+            put(MediaStore.Downloads.IS_PENDING, 1)
+            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Touch Deck")
+        }
+        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val uri = resolver.insert(collection, values)
+            ?: throw IllegalStateException("Could not create entry in Downloads/Touch Deck.")
+        try {
+            resolver.openOutputStream(uri)?.use { out ->
+                tempFile.inputStream().use { src ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = src.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                    }
+                }
+            } ?: throw IllegalStateException("Could not open Downloads output stream.")
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            var finalName = fileName
+            resolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) finalName = c.getString(0)
+            }
+            tempFile.delete()
+            return "Downloads/Touch Deck/$finalName"
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
+        }
+    }
+
+    private fun cleanupCacheFileSafe(file: File) {
+        try {
+            if (file.canonicalPath.startsWith(cacheDir.canonicalPath)) {
+                file.delete()
+            }
+        } catch (_: Exception) {}
     }
 
     private fun getOrCreateMasterKey(): SecretKey {

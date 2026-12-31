@@ -990,3 +990,67 @@ html, body, #root {
     grid-template-columns: 1fr;
   }
 }
+
+/* Milestone 11 — File & Clipboard Share panel */
+.share-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.share-notice {
+  padding: 10px 14px;
+  border-radius: var(--td-radius-control);
+  background: var(--td-well);
+  border: 1px solid var(--td-ok);
+  color: var(--td-text);
+  font-size: 13px;
+}
+.share-dropzone {
+  padding: 18px 16px;
+  border-radius: var(--td-radius-control);
+  background: var(--td-well);
+  border: 1.5px dashed var(--td-border-control);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+}
+.share-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.share-row {
+  padding: 12px 14px;
+  border-radius: var(--td-radius-control);
+  background: var(--td-well);
+  border: 1px solid var(--td-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.share-name {
+  font-size: 13.5px;
+  word-break: break-word;
+}
+.share-bar-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--td-bg);
+  overflow: hidden;
+}
+.share-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--td-signal);
+  transition: width 120ms linear;
+}
+.share-bar-fill.done {
+  background: var(--td-ok);
+}
+@media (max-width: 900px) {
+  .share-grid {
+    grid-template-columns: 1fr;
+  }
+}

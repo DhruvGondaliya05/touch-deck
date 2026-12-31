@@ -4,7 +4,8 @@ use std::net::SocketAddr;
 use std::sync::{Mutex, OnceLock};
 use tokio::runtime::Runtime;
 use touch_deck_net::{
-    TouchDeckClient, deserialize_identity_blob, generate_identity, serialize_identity_blob,
+    OutgoingSource, TouchDeckClient, deserialize_identity_blob, generate_identity,
+    serialize_identity_blob,
 };
 use touch_deck_protocol::{
     BlenderCmd, BlenderNavKind, GamepadStateMsg, MediaAction, MouseBtn, TriggerPhase, VirtualKey,
@@ -75,6 +76,15 @@ pub struct GamepadRumbleSnapshot {
     pub version: u64,
     pub large_motor: u8,
     pub small_motor: u8,
+}
+
+pub struct ShareStateSnapshot {
+    pub version: u64,
+    pub stream_ready: bool,
+    pub auto_accept: bool,
+    pub incoming_clipboard_version: u64,
+    pub last_error: Option<String>,
+    pub snapshot_json: String,
 }
 
 /// Generate a fresh persistent phone TLS identity blob (encrypted on Android
@@ -466,5 +476,165 @@ pub fn get_metrics() -> MetricsSnapshot {
         one_way_est_us: 0,
         one_way_uncertainty_us: 0,
         last_error: None,
+    }
+}
+
+/// Set the temp folder where incoming files are written as `.part` before
+/// SHA-256 verification and Android `MediaStore.Downloads` commit.
+#[flutter_rust_bridge::frb(sync)]
+pub fn set_transfer_receive_dir(dir: String) {
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            client.set_transfer_receive_dir(std::path::PathBuf::from(dir));
+        }
+    }
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn set_transfer_auto_accept(enabled: bool) {
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            client.set_transfer_auto_accept(enabled);
+        }
+    }
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn send_clipboard_text(text: String) -> Result<(), String> {
+    let guard = client_slot()
+        .lock()
+        .map_err(|_| "Client lock poisoned".to_string())?;
+    let client = guard
+        .as_ref()
+        .ok_or_else(|| "Not connected to PC.".to_string())?;
+    client.send_clipboard_text(&text)
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn request_remote_clipboard() -> Result<(), String> {
+    let guard = client_slot()
+        .lock()
+        .map_err(|_| "Client lock poisoned".to_string())?;
+    let client = guard
+        .as_ref()
+        .ok_or_else(|| "Not connected to PC.".to_string())?;
+    client.request_clipboard()
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn take_incoming_clipboard() -> Option<String> {
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            return client.take_incoming_clipboard();
+        }
+    }
+    None
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn offer_local_file(
+    path: String,
+    display_name: String,
+    mime: String,
+) -> Result<String, String> {
+    let meta = std::fs::metadata(&path).map_err(|e| format!("Could not read file: {e}"))?;
+    if !meta.is_file() {
+        return Err("Only regular files can be shared.".to_string());
+    }
+    let guard = client_slot()
+        .lock()
+        .map_err(|_| "Client lock poisoned".to_string())?;
+    let client = guard
+        .as_ref()
+        .ok_or_else(|| "Not connected to PC.".to_string())?;
+    client.offer_file(
+        OutgoingSource::Path(std::path::PathBuf::from(path)),
+        &display_name,
+        meta.len(),
+        &mime,
+    )
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn offer_local_fd(
+    fd: i32,
+    size_bytes: u64,
+    display_name: String,
+    mime: String,
+) -> Result<String, String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::FromRawFd;
+        if fd < 0 {
+            return Err("Invalid file descriptor.".to_string());
+        }
+        let file = unsafe { std::fs::File::from_raw_fd(fd) };
+        let guard = client_slot()
+            .lock()
+            .map_err(|_| "Client lock poisoned".to_string())?;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "Not connected to PC.".to_string())?;
+        client.offer_file(OutgoingSource::File(file), &display_name, size_bytes, &mime)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (fd, size_bytes, display_name, mime);
+        Err("Detached FD streaming is Android-only.".to_string())
+    }
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn respond_file_offer(transfer_id: String, accepted: bool) -> Result<(), String> {
+    let guard = client_slot()
+        .lock()
+        .map_err(|_| "Client lock poisoned".to_string())?;
+    let client = guard
+        .as_ref()
+        .ok_or_else(|| "Not connected to PC.".to_string())?;
+    client.respond_file_offer(&transfer_id, accepted)
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn cancel_transfer(transfer_id: String) {
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            client.cancel_transfer(&transfer_id);
+        }
+    }
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn mark_android_file_committed(transfer_id: String, display_path: String) {
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            client.mark_android_committed(&transfer_id, display_path);
+        }
+    }
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn get_share_state() -> ShareStateSnapshot {
+    if let Ok(guard) = client_slot().lock() {
+        if let Some(client) = guard.as_ref() {
+            let snap = client.transfer_snapshot();
+            let json = client.transfer_snapshot_json();
+            return ShareStateSnapshot {
+                version: snap.version,
+                stream_ready: snap.stream_ready,
+                auto_accept: snap.auto_accept,
+                incoming_clipboard_version: snap.incoming_clipboard_version,
+                last_error: snap.last_error,
+                snapshot_json: json,
+            };
+        }
+    }
+    ShareStateSnapshot {
+        version: 0,
+        stream_ready: false,
+        auto_accept: false,
+        incoming_clipboard_version: 0,
+        last_error: None,
+        snapshot_json: "{}".to_string(),
     }
 }

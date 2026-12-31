@@ -5,12 +5,14 @@ pub mod deck;
 pub mod pairing;
 pub mod stats;
 pub mod tracker;
+pub mod transfer;
 
 pub use codec::*;
 pub use deck::*;
 pub use pairing::*;
 pub use stats::*;
 pub use tracker::*;
+pub use transfer::*;
 
 #[cfg(test)]
 mod tests {

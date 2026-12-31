@@ -215,6 +215,65 @@ GamepadRumbleSnapshot getGamepadRumble() =>
 /// Fetch the latest latency and connection stats snapshot.
 MetricsSnapshot getMetrics() => RustLib.instance.api.crateApiGetMetrics();
 
+/// Set the temp folder where incoming files are written as `.part` before
+/// SHA-256 verification and Android `MediaStore.Downloads` commit.
+void setTransferReceiveDir({required String dir}) =>
+    RustLib.instance.api.crateApiSetTransferReceiveDir(dir: dir);
+
+void setTransferAutoAccept({required bool enabled}) =>
+    RustLib.instance.api.crateApiSetTransferAutoAccept(enabled: enabled);
+
+void sendClipboardText({required String text}) =>
+    RustLib.instance.api.crateApiSendClipboardText(text: text);
+
+void requestRemoteClipboard() =>
+    RustLib.instance.api.crateApiRequestRemoteClipboard();
+
+String? takeIncomingClipboard() =>
+    RustLib.instance.api.crateApiTakeIncomingClipboard();
+
+String offerLocalFile({
+  required String path,
+  required String displayName,
+  required String mime,
+}) => RustLib.instance.api.crateApiOfferLocalFile(
+  path: path,
+  displayName: displayName,
+  mime: mime,
+);
+
+String offerLocalFd({
+  required int fd,
+  required BigInt sizeBytes,
+  required String displayName,
+  required String mime,
+}) => RustLib.instance.api.crateApiOfferLocalFd(
+  fd: fd,
+  sizeBytes: sizeBytes,
+  displayName: displayName,
+  mime: mime,
+);
+
+void respondFileOffer({required String transferId, required bool accepted}) =>
+    RustLib.instance.api.crateApiRespondFileOffer(
+      transferId: transferId,
+      accepted: accepted,
+    );
+
+void cancelTransfer({required String transferId}) =>
+    RustLib.instance.api.crateApiCancelTransfer(transferId: transferId);
+
+void markAndroidFileCommitted({
+  required String transferId,
+  required String displayPath,
+}) => RustLib.instance.api.crateApiMarkAndroidFileCommitted(
+  transferId: transferId,
+  displayPath: displayPath,
+);
+
+ShareStateSnapshot getShareState() =>
+    RustLib.instance.api.crateApiGetShareState();
+
 class BlenderStateSnapshot {
   final BigInt version;
   final String? stateJson;
@@ -399,4 +458,43 @@ class SessionInfo {
           runtimeType == other.runtimeType &&
           fpShort == other.fpShort &&
           serverAddr == other.serverAddr;
+}
+
+class ShareStateSnapshot {
+  final BigInt version;
+  final bool streamReady;
+  final bool autoAccept;
+  final BigInt incomingClipboardVersion;
+  final String? lastError;
+  final String snapshotJson;
+
+  const ShareStateSnapshot({
+    required this.version,
+    required this.streamReady,
+    required this.autoAccept,
+    required this.incomingClipboardVersion,
+    this.lastError,
+    required this.snapshotJson,
+  });
+
+  @override
+  int get hashCode =>
+      version.hashCode ^
+      streamReady.hashCode ^
+      autoAccept.hashCode ^
+      incomingClipboardVersion.hashCode ^
+      lastError.hashCode ^
+      snapshotJson.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ShareStateSnapshot &&
+          runtimeType == other.runtimeType &&
+          version == other.version &&
+          streamReady == other.streamReady &&
+          autoAccept == other.autoAccept &&
+          incomingClipboardVersion == other.incomingClipboardVersion &&
+          lastError == other.lastError &&
+          snapshotJson == other.snapshotJson;
 }

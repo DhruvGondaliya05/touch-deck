@@ -43,7 +43,7 @@ void main() {
       await tester.tap(find.text('Share'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('1-Tap Clipboard Sync'), findsOneWidget);
+      expect(find.text('Clipboard Sync'), findsOneWidget);
 
       // Settings tab (theme switching works even unpaired!)
       await tester.tap(find.text('Settings'));

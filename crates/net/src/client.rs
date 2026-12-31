@@ -3,9 +3,10 @@
 
 use crate::identity::{DeviceIdentity, format_sas_code, format_short_fp};
 use crate::tls::build_client_config;
+use crate::transfer::{OutgoingSource, STREAM_D_ROLE_BYTE, TransferManager, TransferSnapshot};
 use quinn::{Connection, Endpoint, RecvStream, SendStream};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -94,6 +95,8 @@ struct ClientShared {
     deck_sync: Mutex<DeckSyncClientState>,
     blender_state: Mutex<BlenderClientState>,
     gamepad_rumble: Mutex<GamepadRumbleClientState>,
+    last_input_us: Arc<AtomicU64>,
+    transfer: Arc<TransferManager>,
     fp_short: String,
 }
 
@@ -371,6 +374,15 @@ impl TouchDeckClient {
         epoch_start: Instant,
         fp_short: String,
     ) -> Result<Self, String> {
+        let last_input_us = Arc::new(AtomicU64::new(0));
+        let transfer = TransferManager::new(
+            None,
+            false,
+            Arc::clone(&last_input_us),
+            epoch_start,
+            None,
+            None,
+        );
         let shared = Arc::new(ClientShared {
             epoch_start,
             connected: AtomicBool::new(true),
@@ -382,6 +394,8 @@ impl TouchDeckClient {
             deck_sync: Mutex::new(DeckSyncClientState::default()),
             blender_state: Mutex::new(BlenderClientState::default()),
             gamepad_rumble: Mutex::new(GamepadRumbleClientState::default()),
+            last_input_us,
+            transfer,
             fp_short,
         });
 
@@ -510,13 +524,26 @@ impl TouchDeckClient {
             }
         });
 
-        // Stream C reader: server-initiated PC -> Phone deck sync & active-app switches.
+        // Stream C reader + Stream D acceptor (strictly sequential so Stream D
+        // role byte `0xD4` can never collide with Stream C).
         let sync_conn = conn.clone();
         let sync_shared = Arc::clone(&shared);
         let sync_read_task = tokio::spawn(async move {
             let Ok((_s, mut sync_recv)) = sync_conn.accept_bi().await else {
                 return;
             };
+            let xfer_conn = sync_conn.clone();
+            let xfer_mgr = Arc::clone(&sync_shared.transfer);
+            let xfer_task = tokio::spawn(async move {
+                if let Ok((xfer_send, mut xfer_recv)) = xfer_conn.accept_bi().await {
+                    let mut marker = [0u8; 1];
+                    if xfer_recv.read_exact(&mut marker).await.is_ok()
+                        && marker[0] == STREAM_D_ROLE_BYTE
+                    {
+                        xfer_mgr.run_stream(xfer_send, xfer_recv).await;
+                    }
+                }
+            });
             let mut len_buf = [0u8; 4];
             while sync_recv.read_exact(&mut len_buf).await.is_ok() {
                 let Ok(len) = parse_deck_sync_len(len_buf) else {
@@ -573,6 +600,8 @@ impl TouchDeckClient {
                     }
                 }
             }
+            xfer_task.abort();
+            sync_shared.transfer.cleanup_on_disconnect();
         });
 
         Ok(Self {
@@ -599,12 +628,14 @@ impl TouchDeckClient {
 
     #[inline]
     pub fn send_pointer_move(&self, epoch: u32, seq: u32, total_dx: i32, total_dy: i32) {
+        let now = self.shared.now_us();
+        self.shared.last_input_us.store(now, Ordering::Relaxed);
         let bytes = encode_pointer_move(PointerMove {
             epoch,
             seq,
             total_dx,
             total_dy,
-            client_send_us: self.shared.now_us(),
+            client_send_us: now,
         });
         if self.conn.send_datagram(bytes.to_vec().into()).is_ok() {
             self.shared.packets_sent.fetch_add(1, Ordering::Relaxed);
@@ -769,6 +800,64 @@ impl TouchDeckClient {
             .lock()
             .map(|g| *g)
             .unwrap_or_default()
+    }
+
+    pub fn transfer_manager(&self) -> Arc<TransferManager> {
+        Arc::clone(&self.shared.transfer)
+    }
+
+    pub fn transfer_snapshot(&self) -> TransferSnapshot {
+        self.shared.transfer.snapshot()
+    }
+
+    pub fn transfer_snapshot_json(&self) -> String {
+        serde_json::to_string(&self.shared.transfer.snapshot()).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    pub fn set_transfer_receive_dir(&self, dir: std::path::PathBuf) {
+        self.shared.transfer.set_receive_dir(dir);
+    }
+
+    pub fn set_transfer_auto_accept(&self, enabled: bool) {
+        self.shared.transfer.set_auto_accept(enabled);
+    }
+
+    pub fn send_clipboard_text(&self, text: &str) -> Result<(), String> {
+        self.shared.transfer.send_clipboard_text(text)
+    }
+
+    pub fn request_clipboard(&self) -> Result<(), String> {
+        self.shared.transfer.request_clipboard()
+    }
+
+    pub fn take_incoming_clipboard(&self) -> Option<String> {
+        self.shared.transfer.take_incoming_clipboard()
+    }
+
+    pub fn offer_file(
+        &self,
+        source: OutgoingSource,
+        display_name: &str,
+        size_bytes: u64,
+        mime: &str,
+    ) -> Result<String, String> {
+        self.shared
+            .transfer
+            .offer_file(source, display_name, size_bytes, mime)
+    }
+
+    pub fn respond_file_offer(&self, transfer_id: &str, accepted: bool) -> Result<(), String> {
+        self.shared.transfer.respond_offer(transfer_id, accepted)
+    }
+
+    pub fn cancel_transfer(&self, transfer_id: &str) {
+        self.shared.transfer.cancel_transfer(transfer_id);
+    }
+
+    pub fn mark_android_committed(&self, transfer_id: &str, display_path: String) {
+        self.shared
+            .transfer
+            .mark_android_committed(transfer_id, display_path);
     }
 
     pub fn metrics(&self) -> ClientMetrics {

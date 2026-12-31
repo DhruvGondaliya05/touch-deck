@@ -4,6 +4,7 @@ import { BrandMark } from "./BrandMark";
 import { ConnectionDoctor } from "./ConnectionDoctor";
 import { DeckEditor } from "./DeckEditor";
 import { GamepadTester } from "./GamepadTester";
+import { SharePanel } from "./SharePanel";
 import {
   THEME_PACKS,
   type ThemeMode,
@@ -77,7 +78,7 @@ interface DesktopStatus {
   devices: PairedDevice[];
 }
 
-type NavTab = "home" | "editor" | "gamepad" | "devices" | "settings";
+type NavTab = "home" | "editor" | "gamepad" | "share" | "devices" | "settings";
 
 const EMPTY_STATUS: DesktopStatus = {
   running: false,
@@ -478,6 +479,17 @@ export default function App() {
 
           <button
             type="button"
+            className={`nav-btn ${tab === "share" ? "active" : ""}`}
+            onClick={() => setTab("share")}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M7 10l5-5 5 5" /><path d="M12 5v10" /><path d="M5 19h14" />
+            </svg>
+            File &amp; Clipboard
+          </button>
+
+          <button
+            type="button"
             className={`nav-btn ${tab === "devices" ? "active" : ""}`}
             onClick={() => setTab("devices")}
           >
@@ -513,7 +525,7 @@ export default function App() {
             </span>
           </button>
           <p className="limit-note">
-            v1.0.1 · Normal-permission mode: cannot control admin windows, UAC prompts, or the lock screen.
+            v1.2.0 · Normal-permission mode: cannot control admin windows, UAC prompts, or the lock screen.
           </p>
         </div>
       </aside>
@@ -703,6 +715,14 @@ export default function App() {
                   .then(setStatus)
                   .catch((e) => setError(String(e)))
               }
+              onError={setError}
+            />
+          )}
+
+          {tab === "share" && (
+            <SharePanel
+              clientConnected={status.connected}
+              clientName={status.clientName}
               onError={setError}
             />
           )}

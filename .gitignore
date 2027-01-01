@@ -72,3 +72,7 @@ desktop.ini
 .vscode/
 .idea/
 *.log
+
+# Launch video render output (keep large MP4 binaries out of git)
+brag-output/
+brag-output-*/

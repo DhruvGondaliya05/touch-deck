@@ -4,25 +4,28 @@ import { scrollProgress } from "svg-scroll-draw/progress";
 
 const STEPS = [
   {
-    metric: "113 Hz",
-    title: "Touch & Stylus Glass",
-    desc: "Android collects raw MotionEvent coordinates every 8.8 ms with a low-latency Wi-Fi lock.",
+    metric: "Instant",
+    sub: "113 touches / sec",
+    title: "Your phone feels every move",
+    desc: "Smooth swipes, taps, and drawing strokes are captured straight from your screen with low-delay Wi-Fi locked on.",
   },
   {
     metric: "8.1 ms",
-    title: "Shared Rust QUIC Engine",
-    desc: "Tiny 18–29 B running-total datagrams fly over encrypted TLS 1.3. Stream D stays capped at priority -10.",
+    sub: "Home Wi-Fi delay",
+    title: "Private link across your room",
+    desc: "Encrypted directly between your phone and PC — no cloud server in the middle, and big files never slow your mouse down.",
   },
   {
-    metric: "134 µs",
-    title: "Zero-Driver Windows Input",
-    desc: "SendInput, Windows Ink PT_PEN, and Blender localhost control — with 1.5 s stuck-key safety.",
+    metric: "Zero",
+    sub: "Extra drivers needed",
+    title: "Controls Windows directly",
+    desc: "Moves your real cursor, draws smooth pen strokes, and drives Blender — and automatically lets go if Wi-Fi drops.",
   },
 ];
 
 export function ExplodedStory3D() {
   const outerRef = useRef<HTMLElement>(null);
-  const [prog, setProg] = useState(0);
+  const [prog, setProg] = useState(0.18);
 
   useEffect(() => {
     const el = outerRef.current;
@@ -36,13 +39,10 @@ export function ExplodedStory3D() {
     return () => inst.destroy();
   }, []);
 
-  const spread = Math.min(1, prog * 1.1);
-  const activeStep = prog < 0.34 ? 0 : prog < 0.68 ? 1 : 2;
-  const topZ = 76 + spread * 72;
-  const midZ = 0;
-  const botZ = -76 - spread * 72;
-  const rotZ = -32 + spread * 14;
-  const rotX = 56 - spread * 6;
+  const p = Math.max(0, Math.min(1, prog));
+  const activeStep = p < 0.34 ? 0 : p < 0.68 ? 1 : 2;
+  // Staggered fan: ALL 3 cards stay 100% readable at once and glide apart dramatically on scroll.
+  const drift = p * 22;
 
   return (
     <section
@@ -52,15 +52,15 @@ export function ExplodedStory3D() {
       data-dark-band="true"
     >
       <div className="exploded-sticky">
+        <div className="exploded-glow" aria-hidden="true" />
         <div className="exploded-grid">
           <div className="exploded-copy">
             <h2 className="display-lg">
-              Three layers engineered to feel instant.
+              Three simple steps. Feels like a cable.
             </h2>
             <p>
-              Scroll down to pull Touch Deck apart. Every packet, key lift, and pen
-              frame rides one encrypted local connection on UDP port{" "}
-              <span className="mono">47830</span>.
+              Even over wireless Wi-Fi, moving your finger moves your PC cursor almost
+              instantly — privately, inside your own home network.
             </p>
 
             <div className="stage-step-list">
@@ -69,7 +69,10 @@ export function ExplodedStory3D() {
                   key={s.title}
                   className={`stage-step ${activeStep === i ? "active" : ""}`}
                 >
-                  <span className="stage-step-metric">{s.metric}</span>
+                  <div className="stage-step-metric-col">
+                    <span className="stage-step-metric">{s.metric}</span>
+                    <small>{s.sub}</small>
+                  </div>
                   <div>
                     <strong>{s.title}</strong>
                     <span>{s.desc}</span>
@@ -79,85 +82,76 @@ export function ExplodedStory3D() {
             </div>
           </div>
 
-          <div className="iso-stage" aria-label="3D exploded architecture diagram">
-            <div
-              className="iso-stack"
-              style={{
-                transform: `rotateX(${rotX}deg) rotateZ(${rotZ}deg)`,
-              }}
-            >
-              {/* Bottom Layer: Windows OS Injection */}
-              <div
-                className="iso-layer iso-layer-bot"
-                style={{ transform: `translateZ(${botZ}px)` }}
-              >
-                <span className="iso-layer-sub">Layer 03 · Windows 10/11</span>
-                <div className="iso-layer-title">SendInput · PT_PEN · ViGEm</div>
-                <span className="iso-layer-detail">
-                  134 µs avg pen inject · releases all held inputs in 1.5 s
-                </span>
-              </div>
-
-              {/* Middle Layer: Rust QUIC Engine */}
-              <div
-                className="iso-layer iso-layer-mid"
-                style={{ transform: `translateZ(${midZ}px)` }}
-              >
-                <span className="iso-layer-sub">Layer 02 · Shared Rust Core</span>
-                <div className="iso-layer-title">Encrypted QUIC + mTLS</div>
-                <span className="iso-layer-detail">
-                  8.1 ms Wi-Fi med · 1.46 ms loopback during 50 MiB transfer
-                </span>
-              </div>
-
-              {/* Top Layer: Android Touch Glass */}
-              <div
-                className="iso-layer iso-layer-top"
-                style={{ transform: `translateZ(${topZ}px)` }}
-              >
-                <span className="iso-layer-sub">Layer 01 · Android 10+</span>
-                <div className="iso-layer-title">Touch &amp; Stylus Glass</div>
-                <span className="iso-layer-detail">
-                  113 Hz sampling · Speed taper · Stylus auto-detect
-                </span>
-              </div>
-            </div>
-
-            {/* Live scroll-drawn ink trace */}
+          {/* All 3 3D cards remain fully visible side-by-side in a staggered cascade */}
+          <div className="cascade-stage" aria-label="Three-step wireless flow visual">
             <ScrollDraw
-              className="iso-scroll-trace"
-              trigger={{ start: "top 80%", end: "bottom 20%" }}
-              easing="ease-in-out"
+              className="cascade-trace-svg"
+              trigger={{ start: "top 85%", end: "bottom 25%" }}
+              easing="ease-out"
             >
-              <svg viewBox="0 0 420 440" width="100%" height="100%" aria-hidden="true">
+              <svg viewBox="0 0 560 490" width="100%" height="100%" aria-hidden="true">
                 <path
-                  d="M72 92 L72 348"
+                  d="M415 112 C480 155, 360 195, 290 218 C200 245, 95 280, 145 362"
                   fill="none"
                   stroke="#5e8eff"
-                  strokeWidth="1.8"
+                  strokeWidth="2.4"
                   strokeLinecap="round"
-                  opacity="0.7"
+                  strokeDasharray="6 8"
                 />
-                <path
-                  d="M348 92 C348 180, 380 220, 348 348"
-                  fill="none"
-                  stroke="#5e8eff"
-                  strokeWidth="1.5"
-                  strokeDasharray="4 6"
-                  opacity="0.6"
-                />
-                <circle cx="72" cy="92" r="4" fill="#5e8eff" />
-                <circle cx="72" cy="220" r="4" fill="#5e8eff" />
-                <circle cx="72" cy="348" r="4" fill="#49e09d" />
+                <circle cx="415" cy="112" r="5" fill="#5e8eff" />
+                <circle cx="290" cy="218" r="5" fill="#5e8eff" />
+                <circle cx="145" cy="362" r="5" fill="#49e09d" />
               </svg>
             </ScrollDraw>
+
+            <div
+              className={`cascade-card cc-1 ${activeStep === 0 ? "is-focus" : ""}`}
+              style={{
+                transform: `perspective(1200px) translate3d(${drift * 0.45}px, ${-drift * 0.7}px, 0) rotateY(-12deg) rotateX(6deg)`,
+              }}
+            >
+              <div className="cc-head">
+                <span className="cc-num">01 · Your Phone</span>
+                <span className="mono cc-chip">113 Hz</span>
+              </div>
+              <h3>Smooth touch &amp; pen screen</h3>
+              <p>Captures every swipe, click, tilt, and drawing stroke the moment your finger moves.</p>
+            </div>
+
+            <div
+              className={`cascade-card cc-2 ${activeStep === 1 ? "is-focus" : ""}`}
+              style={{
+                transform: `perspective(1200px) translate3d(${-drift * 0.35}px, 0px, 20px) rotateY(8deg) rotateX(4deg)`,
+              }}
+            >
+              <div className="cc-head">
+                <span className="cc-num">02 · Private Wi-Fi</span>
+                <span className="mono cc-chip">8.1 ms</span>
+              </div>
+              <h3>Direct encrypted tunnel</h3>
+              <p>Goes straight to your PC — no cloud servers, and big video files never lag your mouse.</p>
+            </div>
+
+            <div
+              className={`cascade-card cc-3 ${activeStep === 2 ? "is-focus" : ""}`}
+              style={{
+                transform: `perspective(1200px) translate3d(${drift * 0.5}px, ${drift * 0.7}px, 0) rotateY(-10deg) rotateX(5deg)`,
+              }}
+            >
+              <div className="cc-head">
+                <span className="cc-num">03 · Windows PC</span>
+                <span className="mono cc-chip ok">134 µs</span>
+              </div>
+              <h3>Instant real PC control</h3>
+              <p>Moves your cursor, types text, draws ink, and releases held keys automatically if Wi-Fi drops.</p>
+            </div>
           </div>
         </div>
 
         <div className="stage-progress-track" aria-hidden="true">
           <div
             className="stage-progress-fill"
-            style={{ transform: `scaleY(${Math.max(0.05, prog)})` }}
+            style={{ transform: `scaleY(${Math.max(0.08, p)})` }}
           />
         </div>
       </div>

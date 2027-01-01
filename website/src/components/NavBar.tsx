@@ -3,11 +3,13 @@ import { assetUrl } from "../theme";
 import { IconClose, IconDownload, IconMenu } from "./Icons";
 
 export function NavBar() {
+  const [scrolled, setScrolled] = useState(false);
   const [onDark, setOnDark] = useState(false);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    const checkBand = () => {
+    const update = () => {
+      setScrolled(window.scrollY > 36);
       const darkSections = document.querySelectorAll<HTMLElement>("[data-dark-band='true']");
       const probeY = 44;
       let insideDark = false;
@@ -17,50 +19,54 @@ export function NavBar() {
       });
       setOnDark(insideDark);
     };
-    checkBand();
-    window.addEventListener("scroll", checkBand, { passive: true });
-    window.addEventListener("resize", checkBand);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
     return () => {
-      window.removeEventListener("scroll", checkBand);
-      window.removeEventListener("resize", checkBand);
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
     };
   }, []);
 
   return (
     <>
-      <header className={`float-nav ${onDark ? "on-dark" : ""}`}>
-        <a href="#top" className="nav-brand" aria-label="Touch Deck home">
-          <img
-            src={assetUrl(onDark ? "brand/lockup-dark.svg" : "brand/lockup-light.svg")}
-            alt="Touch Deck"
-          />
-        </a>
-
-        <nav className="nav-links" aria-label="Primary">
-          <a href="#architecture">How it works</a>
-          <a href="#studio">Controllers</a>
-          <a href="#decks">Decks</a>
-          <a href="#beam">File sharing</a>
-          <a href="#download">Download</a>
-        </nav>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <a
-            href="#download"
-            className={`pill-btn nav-cta-btn ${onDark ? "pill-btn-light" : "pill-btn-primary"}`}
-          >
-            <IconDownload size={14} />
-            <span>Get v2.0.0</span>
+      <header
+        className={`morph-nav ${scrolled ? "is-pill" : "is-full"} ${onDark ? "on-dark" : ""}`}
+      >
+        <div className="morph-nav-inner">
+          <a href="#top" className="nav-brand" aria-label="Touch Deck home">
+            <img
+              src={assetUrl(onDark ? "brand/lockup-dark.svg" : "brand/lockup-light.svg")}
+              alt="Touch Deck"
+            />
           </a>
-          <button
-            type="button"
-            className="nav-burger"
-            aria-label={open ? "Close menu" : "Open menu"}
-            aria-expanded={open}
-            onClick={() => setOpen((v) => !v)}
-          >
-            {open ? <IconClose size={17} /> : <IconMenu size={17} />}
-          </button>
+
+          <nav className="nav-links" aria-label="Primary">
+            <a href="#architecture">How it works</a>
+            <a href="#studio">Controllers</a>
+            <a href="#decks">Decks</a>
+            <a href="#beam">File sharing</a>
+            <a href="#download">Download</a>
+          </nav>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <a
+              href="#download"
+              className={`pill-btn nav-cta-btn ${onDark ? "pill-btn-light" : "pill-btn-primary"}`}
+            >
+              <IconDownload size={14} />
+              <span>Get v2.0.0</span>
+            </a>
+            <button
+              type="button"
+              className="nav-burger"
+              aria-label={open ? "Close menu" : "Open menu"}
+              aria-expanded={open}
+              onClick={() => setOpen((v) => !v)}
+            >
+              {open ? <IconClose size={17} /> : <IconMenu size={17} />}
+            </button>
+          </div>
         </div>
       </header>
 

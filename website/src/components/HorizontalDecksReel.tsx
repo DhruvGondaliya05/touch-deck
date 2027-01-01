@@ -4,6 +4,119 @@ import { COMMUNITY_DECKS, formatActionHint } from "../data/decks";
 import { COMMUNITY_DECKS_URL } from "../data/release";
 import { IconExternal } from "./Icons";
 
+interface AppSkin {
+  className: string;
+  brandTag: string;
+  accent: string;
+  surface: string;
+  keyBg: string;
+}
+
+const APP_SKINS: Record<string, AppSkin> = {
+  "obs-studio": {
+    className: "skin-obs",
+    brandTag: "LIVE · BROADCAST",
+    accent: "#e53935",
+    surface: "#12151f",
+    keyBg: "#1e2436",
+  },
+  "davinci-resolve": {
+    className: "skin-davinci",
+    brandTag: "COLOR · TIMELINE",
+    accent: "#f59e0b",
+    surface: "#151518",
+    keyBg: "#232329",
+  },
+  "premiere-pro": {
+    className: "skin-premiere",
+    brandTag: "Pr · SEQUENCE",
+    accent: "#9999ff",
+    surface: "#140f26",
+    keyBg: "#221a40",
+  },
+  "vs-code": {
+    className: "skin-vscode",
+    brandTag: "EDITOR · TERMINAL",
+    accent: "#007acc",
+    surface: "#1e1e1e",
+    keyBg: "#2a2d2e",
+  },
+  "spotify-media": {
+    className: "skin-spotify",
+    brandTag: "NOW PLAYING",
+    accent: "#1db954",
+    surface: "#121212",
+    keyBg: "#242424",
+  },
+  figma: {
+    className: "skin-figma",
+    brandTag: "CANVAS · AUTO LAYOUT",
+    accent: "#0d99ff",
+    surface: "#1e1e1e",
+    keyBg: "#2c2c2c",
+  },
+};
+
+function DeckSignatureHeader({ id }: { id: string }) {
+  if (id === "obs-studio") {
+    return (
+      <div className="sig-obs">
+        <span className="sig-rec"><i /> REC 00:42:18</span>
+        <div className="sig-meters">
+          <span style={{ width: "74%" }} />
+          <span style={{ width: "52%" }} />
+        </div>
+      </div>
+    );
+  }
+  if (id === "davinci-resolve") {
+    return (
+      <div className="sig-davinci">
+        <span className="wheel w1" />
+        <span className="wheel w2" />
+        <span className="wheel w3" />
+        <div className="sig-tl-line" />
+      </div>
+    );
+  }
+  if (id === "premiere-pro") {
+    return (
+      <div className="sig-premiere">
+        <span className="pr-badge">Pr</span>
+        <div className="pr-tracks">
+          <i style={{ width: "86%" }} />
+          <i style={{ width: "62%", opacity: 0.65 }} />
+        </div>
+      </div>
+    );
+  }
+  if (id === "vs-code") {
+    return (
+      <div className="sig-vscode">
+        <div className="vsc-dots"><i /><i /><i /></div>
+        <span className="mono">main.rs · Ln 42</span>
+      </div>
+    );
+  }
+  if (id === "spotify-media") {
+    return (
+      <div className="sig-spotify">
+        <span className="sp-art" />
+        <div className="sp-bar"><i /></div>
+        <span className="sp-play" />
+      </div>
+    );
+  }
+  return (
+    <div className="sig-figma">
+      <div className="fg-frame">
+        <span>Frame 1280×800</span>
+        <i className="h tl" /><i className="h tr" /><i className="h bl" /><i className="h br" />
+      </div>
+    </div>
+  );
+}
+
 export function HorizontalDecksReel() {
   const outerRef = useRef<HTMLElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -31,8 +144,8 @@ export function HorizontalDecksReel() {
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 12, alignItems: "flex-start" }}>
             <p>
-              Keep scrolling to glide through all six curated presets loaded straight from{" "}
-              <span className="mono">community-decks/</span> — validated automatically in CI.
+              Each preset matches the feel of the app it controls — loaded straight from{" "}
+              <span className="mono">community-decks/</span>.
             </p>
             <a
               className="pill-btn pill-btn-ghost-dark pill-btn-sm"
@@ -48,33 +161,46 @@ export function HorizontalDecksReel() {
 
         <div className="reel-track-viewport">
           <div ref={trackRef} className="reel-track">
-            {COMMUNITY_DECKS.map((d) => (
-              <article key={d.id} className="deck-3d-card">
-                <div>
-                  <div className="deck-3d-top">
-                    <h3>{d.name}</h3>
-                    <span className="deck-3d-cat">{d.category}</span>
-                  </div>
-                  <p style={{ margin: "10px 0 0", fontSize: 13.5, color: "var(--ink-muted)", lineHeight: 1.5 }}>
-                    {d.summary}
-                  </p>
-                </div>
-
-                <div className="deck-3d-keys">
-                  {d.controls.slice(0, 4).map((c) => (
-                    <div key={c.id} className="deck-mini-key">
-                      <strong>{c.label}</strong>
-                      <span>{formatActionHint(c)}</span>
+            {COMMUNITY_DECKS.map((d) => {
+              const skin = APP_SKINS[d.id] ?? APP_SKINS["vs-code"];
+              return (
+                <article
+                  key={d.id}
+                  className={`deck-id-card ${skin.className}`}
+                  style={
+                    {
+                      "--skin-accent": skin.accent,
+                      "--skin-bg": skin.surface,
+                      "--skin-key": skin.keyBg,
+                    } as React.CSSProperties
+                  }
+                >
+                  <div className="deck-id-top">
+                    <div>
+                      <span className="deck-id-kicker">{skin.brandTag}</span>
+                      <h3>{d.name}</h3>
                     </div>
-                  ))}
-                </div>
+                    <span className="deck-id-cat">{d.category}</span>
+                  </div>
 
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--ink-muted)" }}>
-                  <span className="mono">{d.appMatch}</span>
-                  <span>{d.controls.length} controls</span>
-                </div>
-              </article>
-            ))}
+                  <DeckSignatureHeader id={d.id} />
+
+                  <div className="deck-id-keys">
+                    {d.controls.slice(0, 4).map((c) => (
+                      <div key={c.id} className="deck-id-key">
+                        <strong>{c.label}</strong>
+                        <span>{formatActionHint(c)}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="deck-id-foot">
+                    <span className="mono">{d.appMatch}</span>
+                    <span>{d.controls.length} controls</span>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </div>
       </div>

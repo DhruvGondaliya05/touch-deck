@@ -91,7 +91,7 @@ export function AsciiWordmark({
 
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
-      if (!maskCanvas || !workCanvas) return;
+      if (width < 700 || !maskCanvas || !workCanvas) return;
       const wctx = workCanvas.getContext('2d');
       if (!wctx) return;
 
@@ -166,10 +166,15 @@ export function AsciiWordmark({
   }, []);
 
   return (
-    <canvas
-      ref={canvasRef}
-      className="mm-ascii-wordmark"
-      aria-label="Touch Deck animated ASCII command wordmark"
-    />
+    <>
+      <canvas
+        ref={canvasRef}
+        className="mm-ascii-wordmark"
+        aria-label="Touch Deck animated ASCII command wordmark"
+      />
+      <div className="mm-wordmark-mobile" aria-hidden="true">
+        Touch <span>Deck</span>
+      </div>
+    </>
   );
 }
